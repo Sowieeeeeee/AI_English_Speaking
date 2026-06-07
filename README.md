@@ -112,6 +112,8 @@ pytest
 | 体感速度优化（turbo / excerpt 瘦身） | ✅ PR-05e |
 | 多页 PDF 结构化（按页 + 标题 + 提问引用） | ✅ PR-05h |
 | 语音友好公式与符号（TTS 朗读修复） | ✅ PR-05i |
+| 多轮对话记录与质量评分 | ✅ PR-06 |
+| 逐条回放、记录管理、自动保存/恢复 | ✅ PR-06b |
 | PPTX 解析 / 场景模板与历史 | 🔜 PR-04e / PR-05g |
 
 ## PR 路线图
@@ -163,6 +165,13 @@ pytest
 | PR-05i | TTS 友好：去 Markdown/Unicode 数学符、条件概率口语化 | [pr-05i-speech-friendly-formulas.md](docs/pr-05i-speech-friendly-formulas.md) |
 | PR-05g | 场景模板 / 练习历史保存（规划） | — |
 
+### PR-06 · 对话记录与复盘
+
+| 小版本 | 内容 | 文档 |
+|--------|------|------|
+| PR-06 | 会话持久化（`sessions/{id}.json`）；LLM 5 维评分（语法/流利度/相关性/词汇量/综合 + 改进建议）；`GET /api/sessions` 列表；`GET /api/session/{id}/summary`；前端评分面板 + 历史列表 | [pr-06-history-and-scoring.md](docs/pr-06-history-and-scoring.md) |
+| PR-06b | 逐条回放（浏览器 speechSynthesis）+ 整体顺序回放；记录管理（按场景筛选、删除、复制文本）；每轮自动保存 + 30s 定时器兜底；断点恢复（刷新后提示继续未完成会话）；`DELETE /api/sessions/{id}`；`POST /api/session/{id}/autosave` + `/resume` | [pr-06b-replay-management-autosave.md](docs/pr-06b-replay-management-autosave.md) |
+
 ### Git 分支栈（参考）
 
 ```text
@@ -170,7 +179,9 @@ main
  └── feat/pr-04c-context-upload
       └── … → feat/pr-05ef-elicitation-latency  (05e+05f 已推送)
            └── feat/pr-05h-structured-material
-                └── feat/pr-05i-speech-friendly-formulas  (规划)
+                └── feat/pr-05i-speech-friendly-formulas
+                     └── feat/pr-06-history-and-scoring
+                          └── feat/pr-06b-replay-management-autosave  ← current
 ```
 
 ## 项目结构

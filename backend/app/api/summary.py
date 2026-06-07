@@ -1,0 +1,79 @@
+from fastapi import APIRouter, HTTPException
+
+from backend.app.core.scenario_catalog import get_scenario
+from backend.app.core.session_store import session_store
+from backend.app.models.schemas import (
+    ScoreDetail,
+    SessionSummaryResponse,
+    TranscriptTurn,
+    TurnScore,
+)
+
+router = APIRouter(prefix="/session", tags=["summary"])
+
+
+@router.get("/{session_id}/summary", response_model=SessionSummaryResponse)
+def get_session_summary(session_id: str) -> SessionSummaryResponse:
+    """Return full session transcript with scoring (if available)."""
+    record = session_store.get_or_load(session_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    scenario = get_scenario(record.scenario_id)
+    scenario_name = scenario.name if scenario else record.scenario_id
+
+    if record.scene_context and record.scene_context.get("role_label"):
+        role_label = str(record.scene_context["role_label"])
+    elif scenario:
+        role_label = scenario.role_label
+    else:
+        role_label = "Assistant"
+
+    turns = [
+        TranscriptTurn(
+            role=item["role"],
+            text=item["text"],
+            at=item.get("at", ""),
+            kind=item.get("kind"),
+        )
+        for item in record.messages
+        if item.get("role") in ("user", "assistant")
+    ]
+
+    scoring_data = None
+    if record.scoring:
+        try:
+            scoring_data = TurnScore(
+                scored_at=record.scoring.get("scored_at", ""),
+                mock=record.scoring.get("mock", True),
+                turns=[
+                    ScoreDetail(
+                        turn_index=t.get("turn_index", i),
+                        grammar=t.get("grammar", 0),
+                        fluency=t.get("fluency", 0),
+                        relevance=t.get("relevance", 0),
+                        vocabulary=t.get("vocabulary", 0),
+                        overall=t.get("overall", 0),
+                        feedback=t.get("feedback", ""),
+                    )
+                    for i, t in enumerate(record.scoring.get("turns", []))
+                ],
+            )
+        except Exception:
+            scoring_data = None
+
+    context_filename = ""
+    if record.context_material:
+        context_filename = record.context_material.get("filename", "")
+
+    return SessionSummaryResponse(
+        session_id=session_id,
+        scenario_id=record.scenario_id,
+        scenario_name=scenario_name,
+        role_label=role_label,
+        mode=record.mode,  # type: ignore[arg-type]
+        turns=turns,
+        scoring=scoring_data,
+        context_loaded=bool(record.context_material),
+        context_filename=context_filename,
+    )

@@ -1,0 +1,3 @@
+The learner uploaded a restaurant menu for this ordering practice.
+Suggest and confirm items using names and prices from the menu when possible.
+When section outline is provided, cite the section name when suggesting items.

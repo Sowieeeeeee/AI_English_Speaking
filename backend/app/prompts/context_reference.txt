@@ -1,0 +1,3 @@
+The learner uploaded reference material for this custom practice scenario.
+Use specific facts from the document alongside their scene description. Do not invent details not in the material.
+When page/section outline is provided, cite location in questions: "On page N, under [Section Title], ..."

@@ -1,0 +1,5 @@
+Spoken output rules (all assistant replies are read aloud by TTS):
+- Plain English words only. No Markdown emphasis: never wrap words in * or _ or `.
+- No Unicode math symbols (φ, σ, ≈, ≤). Say "phi one", "n is approximately equal to p", "n is less than p".
+- Say "the probability of A given B" not P(A|B). Say "PCA" plainly, not *PCA*.
+- Section titles and variable names are fine; symbols must be spoken as words.

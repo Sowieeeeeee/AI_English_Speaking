@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI English Speaking Coach</title>
+    <link rel="stylesheet" href="/css/style.css?v=11" />
+  </head>
+  <body>
+    <header class="header">
+      <h1>AI English Speaking Coach</h1>
+      <p class="subtitle">3 scenarios + custom · dual modes · Bailian ASR + LLM + TTS + OCR</p>
+      <p id="health-status" class="health">Checking service status…</p>
+    </header>
+
+    <div class="app-layout">
+    <main class="main">
+      <section class="card" id="section-scenarios">
+        <h2>1. Choose a scenario</h2>
+        <div id="scenario-list" class="scenario-list">Loading…</div>
+        <div id="section-mode" class="mode-select">
+          <h3>2. Choose a mode</h3>
+          <label class="mode-item">
+            <input type="radio" name="practice-mode" value="turn" checked />
+            <div>
+              <strong>Mode 1: Turn-based</strong>
+              <span>Hold to speak; see transcript and AI reply; replay each recording.</span>
+            </div>
+          </label>
+          <label class="mode-item">
+            <input type="radio" name="practice-mode" value="realtime" />
+            <div>
+              <strong>Mode 2: Realtime</strong>
+              <span>Continuous conversation; AI replies after you pause; view transcript when you stop.</span>
+            </div>
+          </label>
+        </div>
+        <div id="section-custom" class="custom-scenario hidden">
+          <h3>3. Describe your custom scenario</h3>
+          <p class="hint">Describe the situation in your own words. The AI asks short questions—you do most of the talking.</p>
+          <label class="custom-field">
+            <span>Scene description <em>(required)</em></span>
+            <textarea
+              id="custom-scene-description"
+              rows="4"
+              maxlength="500"
+              placeholder="e.g. I'm at Heathrow Airport asking for directions to my gate to New York."
+            ></textarea>
+          </label>
+          <div class="custom-role-row">
+            <label class="custom-field">
+              <span>AI role (optional)</span>
+              <input type="text" id="custom-ai-role" placeholder="e.g. Ground Staff" />
+            </label>
+            <label class="custom-field">
+              <span>Your role (optional)</span>
+              <input type="text" id="custom-user-role" placeholder="Default: You" />
+            </label>
+          </div>
+        </div>
+        <div id="section-context" class="context-upload hidden">
+          <h3>4. Upload materials (optional)</h3>
+          <p id="context-hint" class="hint"></p>
+          <div class="context-file-row">
+            <label class="context-file-label">
+              <span class="btn">Choose file</span>
+              <input type="file" id="context-file" accept=".txt,.md,.pdf" />
+            </label>
+            <span id="context-file-name" class="context-file-name">No file selected</span>
+            <button type="button" id="btn-clear-context" class="btn hidden">Clear</button>
+          </div>
+        </div>
+        <div class="start-row">
+          <button id="btn-start" class="btn primary" disabled>Start practice</button>
+          <button id="btn-history" class="btn">📋 Saved Sessions</button>
+        </div>
+      </section>
+
+      <div id="section-practice" class="hidden">
+        <div id="practice-panels" class="practice-panels"></div>
+      </div>
+
+      <section class="card hidden" id="section-summary">
+        <h2>Practice review</h2>
+        <p id="summary-content" class="placeholder">Your review will appear here after you finish.</p>
+        <div id="scoring-panel" class="scoring-panel hidden">
+          <div id="scoring-overall" class="scoring-overall"></div>
+          <div id="scoring-turns" class="scoring-turns"></div>
+        </div>
+        <div id="transcript-panel" class="transcript-panel hidden">
+          <h3>Transcript</h3>
+          <div id="transcript-log" class="transcript-log"></div>
+          <button type="button" id="btn-play-all" class="btn primary">▶ Play full conversation</button>
+        </div>
+      </section>
+
+      <section class="card hidden" id="section-history">
+        <h2>📋 Saved Sessions</h2>
+        <div id="history-list" class="history-list"></div>
+      </section>
+    </main>
+
+    <aside id="context-panel" class="context-panel hidden" aria-label="Uploaded reference material">
+      <div class="context-panel-inner card">
+        <h2 class="context-panel-title">Reference material</h2>
+        <p class="context-panel-filename hint"></p>
+        <p class="context-panel-meta hint"></p>
+        <div class="context-panel-viewport">
+          <pre class="context-panel-body hidden"></pre>
+          <img class="context-panel-image hidden" alt="Uploaded reference image" />
+          <embed class="context-panel-embed hidden" type="application/pdf" />
+        </div>
+      </div>
+    </aside>
+    </div>
+
+    <footer class="footer">
+      <a href="/docs" target="_blank" rel="noreferrer">API docs (Swagger)</a>
+    </footer>
+
+    <script src="/js/api.js?v=06"></script>
+    <script src="/js/audio.js?v=06"></script>
+    <script src="/js/audio-unlock.js?v=06"></script>
+    <script src="/js/tts.js?v=06"></script>
+    <script src="/js/realtime-vad.js?v=06"></script>
+    <script src="/js/session-playback.js?v=06"></script>
+    <script src="/js/app.js?v=10"></script>
+  </body>
+</html>

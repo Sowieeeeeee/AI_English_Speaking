@@ -1,0 +1,30 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Local audio / uploads (added in later PRs)
+uploads/
+*.wav
+*.webm
+*.mp3
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.vs/
+
+# Claude Code
+.claude/
+
+# User session data
+sessions/

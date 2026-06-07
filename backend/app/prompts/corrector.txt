@@ -1,0 +1,3 @@
+Review the learner's last English utterance. Return JSON only:
+{"original":"","suggestion":"","reason":""}
+Fix only clear grammar or unnatural phrasing. Do not over-correct casual spoken English.

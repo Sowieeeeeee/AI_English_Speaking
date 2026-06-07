@@ -1,0 +1,191 @@
+# AI 英语口语陪练 (English Speaking Coach)
+
+**产品简介**
+
+提供沉浸式、场景化对话，适合有一定英语基础的学生。
+自定义情景： 粤菜馆、咖啡店点单；上传自己的简历进行模拟面试；上传PPT和AI讨论； 和教授office hour。
+宗旨： 没有字幕，没有翻译，连贯对话，事后复盘。
+如果一开始Mode2：realtime有些困难，请尝试Mode1：Turn-based。
+
+## 快速开始
+
+### 1. 配置 API
+
+**环境要求：** Python 3.11+
+
+在项目根目录创建 `.env`（可从模板复制）：
+
+```powershell
+copy .env.example .env
+```
+
+#### 方式 A：本地体验（无需 API Key）
+
+默认 `MOCK_MODE=true`，ASR / LLM / TTS / OCR 均走 MOCK，可直接进入第 2 步启动。
+
+#### 方式 B：百炼云端（推荐，完整体验）
+
+1. 打开 [阿里云百炼控制台](https://bailian.console.aliyun.com) 创建 API Key（形如 `sk-...`）。
+2. 编辑 `.env`，至少填写：
+
+```env
+MOCK_MODE=false
+ASR_API_KEY=sk-你的百炼密钥
+ASR_PROVIDER=qwen
+ASR_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+ASR_MODEL=qwen3-asr-flash
+
+LLM_API_KEY=          # 可留空，自动复用 ASR_API_KEY
+LLM_MODEL=qwen-turbo  # 或 qwen-plus
+
+TTS_ENABLED=true
+TTS_MODEL=cosyvoice-v3-flash
+TTS_VOICE=longanyang
+
+OCR_API_KEY=          # 上传扫描 PDF/图片时需要；可留空并复用 ASR_API_KEY
+OCR_MODEL=qwen-vl-ocr-2025-11-20
+```
+
+3. 保存后执行第 2 步；首页健康检查应显示 `ASR` / `LLM` / `TTS` / `OCR` 为 Qwen（非 MOCK）。
+
+> `.env` 勿提交到 Git（已在 `.gitignore` 中）。通义 ASR、LLM、TTS、OCR 可共用同一百炼 Key。  
+> 其他 Whisper 兼容 ASR 见 [pr-qwen-asr.md](docs/pr-qwen-asr.md) 与 `.env.example` 注释。
+
+| 现象 | 处理 |
+|------|------|
+| 仍显示 MOCK | 确认 `MOCK_MODE=false`、Key 已填 |
+| ASR/LLM 502 | 检查 Key、余额、URL 为 `dashscope.aliyuncs.com` |
+| 上传 PDF 无文字 | 配置 OCR；扫描件自动 OCR，单文件 ≤10MB |
+
+### 2. 启动程序
+
+**Windows（PowerShell）：**
+
+```powershell
+cd "d:\CURSOR\code by crusor\AI_English"
+.\run.ps1
+```
+
+**macOS / Linux：**
+
+```bash
+cd /path/to/AI_English
+bash run.sh
+```
+
+`run.ps1` / `run.sh` 会自动创建虚拟环境、安装依赖并启动服务。
+
+浏览器打开：**http://127.0.0.1:8000**
+
+- 选场景（含 Custom）→ 可选上传资料 → 选模式 → **Start practice**
+- API 文档：http://127.0.0.1:8000/docs
+- 修改 `.env` 后需 **Ctrl+C** 停止服务，再重新运行 `run.ps1`
+
+**开发 / 测试（可选）：**
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pytest
+```
+
+## 功能状态（当前）
+第一次上传的版本将pr-01到pr-03合并上传，后续的内容在此版本上逐渐更新。
+| 功能 | 状态 |
+|------|------|
+| 一键启动（FastAPI + 静态页） | ✅ PR-01 |
+| 场景列表 / 会话开始与结束 | ✅ PR-01 |
+| 按住录音 → ASR 英文转写 | ✅ PR-02 |
+| 用户录音回放 | ✅ PR-02b |
+| 通义 Qwen3-ASR / Whisper / MOCK | ✅ PR-02 |
+| 场景化 LLM 多轮英语回复 | ✅ PR-03 |
+| CosyVoice TTS 朗读 AI 回复 | ✅ PR-03b |
+| 双模式：一问一答 / 实时对话 | ✅ PR-04 |
+| 实时模式动态开场与子情景 | ✅ PR-04b |
+| 场景材料上传（简历/菜单/会议等） | ✅ PR-04c |
+| 扫描 PDF / 图片 OCR 解析 | ✅ PR-04d |
+| 自定义场景（描述驱动） | ✅ PR-05 |
+| 自定义场景 + 可选资料上传 | ✅ PR-05b |
+| 右侧原文件资料预览面板 | ✅ PR-05c |
+| 生动教学语气 + 语音无 LaTeX + 上传 10MB/8k 字 | ✅ PR-05d |
+| 自定义引导式短回复（少说多问） | ✅ PR-05f |
+| 体感速度优化（turbo / excerpt 瘦身） | ✅ PR-05e |
+| 多页 PDF 结构化（按页 + 标题 + 提问引用） | ✅ PR-05h |
+| 语音友好公式与符号（TTS 朗读修复） | ✅ PR-05i |
+| PPTX 解析 / 场景模板与历史 | 🔜 PR-04e / PR-05g |
+
+## PR 路线图
+
+大版本按能力域划分；小版本（`b`/`c`…）为同一大版本内的增量 PR，Git 分支多为 `feat/pr-XX-…`。
+
+### PR-01 · 脚手架与架构
+
+| 小版本 | 内容 | 文档 |
+|--------|------|------|
+| — | 单进程 FastAPI + 静态前端、场景目录、会话存储 | [pr-01-architecture.md](docs/pr-01-architecture.md) |
+
+### PR-02 · 语音输入（ASR）
+
+| 小版本 | 内容 | 文档 |
+|--------|------|------|
+| PR-02 | 按住说话、音频上传、`POST /api/dialogue`、MOCK/Whisper ASR | [pr-02-voice-asr.md](docs/pr-02-voice-asr.md) |
+| PR-02b | 用户气泡「回放」本地录音 | [pr-02b-playback.md](docs/pr-02b-playback.md) |
+| （补充） | 通义千问 Qwen3-ASR-Flash 接入 | [pr-qwen-asr.md](docs/pr-qwen-asr.md) |
+
+### PR-03 · 智能对话（LLM + TTS）
+
+| 小版本 | 内容 | 文档 |
+|--------|------|------|
+| PR-03 | 场景化多轮 LLM 回复、history + `prompts/{scenario}.txt` | [pr-03-llm-dialogue.md](docs/pr-03-llm-dialogue.md) |
+| PR-03b | 百炼 CosyVoice TTS 自动朗读；浏览器 TTS 兜底 | [pr-03b-tts.md](docs/pr-03b-tts.md) |
+
+### PR-04 · 沉浸练习（模式 / 开场 / 材料）
+
+| 小版本 | 内容 | 文档 |
+|--------|------|------|
+| PR-04 | **Turn** 一问一答 vs **Realtime** 实时连续对话；会话 transcript | [pr-04-turn-and-realtime-modes.md](docs/pr-04-turn-and-realtime-modes.md) |
+| PR-04b | 实时模式随机子情景 + LLM 动态开场（环境仅屏幕展示） | [pr-04b-dynamic-scene-opening.md](docs/pr-04b-dynamic-scene-opening.md) |
+| PR-04c | 按场景上传 TXT/PDF/图片；材料驱动子情景；注入 LLM | [pr-04c-context-upload.md](docs/pr-04c-context-upload.md) |
+| PR-04d | 无文字层 PDF、图片 → Qwen-VL-OCR 回退 | [pr-04d-ocr-context-parsing.md](docs/pr-04d-ocr-context-parsing.md) |
+| PR-04e | PPTX 解析（规划） | — |
+
+### PR-05 · 自定义场景与体验
+
+| 小版本 | 内容 | 文档 |
+|--------|------|------|
+| PR-05 | 第四场景 `custom`：用户描述生成情景与开场 | [pr-05-custom-scenario.md](docs/pr-05-custom-scenario.md) |
+| PR-05b | 自定义场景支持可选参考资料上传 | [pr-05b-custom-scenario-upload.md](docs/pr-05b-custom-scenario-upload.md) |
+| PR-05c | 选文件后右侧等大面板预览原始 TXT/图/PDF | [pr-05c-context-material-panel.md](docs/pr-05c-context-material-panel.md) |
+| PR-05d | 生动教学 + 语音无 LaTeX + 上传 10MB/8k 字（teaching 全局，05f 收窄为仅 custom） | [pr-05d-vivid-teacher-spoken-replies.md](docs/pr-05d-vivid-teacher-spoken-replies.md) |
+| PR-05f | custom 默认 15–25 词引导提问；why/mean 单轮 40 词；自动 TTS | [pr-05f-custom-elicitation.md](docs/pr-05f-custom-elicitation.md) |
+| PR-05e | 对话 turbo、excerpt 瘦身、开场减负 | [pr-05e-latency-optimization.md](docs/pr-05e-latency-optimization.md) |
+| PR-05h | 多页材料按页存储、标题/小节 outline、提问引用位置 | [pr-05h-structured-material.md](docs/pr-05h-structured-material.md) |
+| PR-05i | TTS 友好：去 Markdown/Unicode 数学符、条件概率口语化 | [pr-05i-speech-friendly-formulas.md](docs/pr-05i-speech-friendly-formulas.md) |
+| PR-05g | 场景模板 / 练习历史保存（规划） | — |
+
+### Git 分支栈（参考）
+
+```text
+main
+ └── feat/pr-04c-context-upload
+      └── … → feat/pr-05ef-elicitation-latency  (05e+05f 已推送)
+           └── feat/pr-05h-structured-material
+                └── feat/pr-05i-speech-friendly-formulas  (规划)
+```
+
+## 项目结构
+
+```text
+backend/app/     # FastAPI、业务逻辑、prompts
+frontend/        # 英文 UI、录音、实时 VAD、资料面板
+tests/           # pytest
+docs/            # PR-01～PR-05 设计文档（pr-*.md）
+```
+
+## Demo 视频
+
+（提交后在此附上链接）
+
+## License
+
+MIT（可按赛题要求调整）

@@ -1,0 +1,9 @@
+Jane Doe
+Software Engineer
+
+Experience:
+- 3 years Python and FastAPI backend development
+- Led migration of monolith to microservices at Acme Corp
+- Built real-time dashboards with WebSockets
+
+Skills: Python, JavaScript, SQL, Docker

@@ -7,6 +7,13 @@
 宗旨： 没有字幕，没有翻译，连贯对话，事后复盘。
 如果一开始Mode2：realtime有些困难，请尝试Mode1：Turn-based。
 
+**Demo 视频**
+
+通过网盘分享：`AI_English_DEMO.mp4`（约 12 分钟）
+
+- 链接：<https://pan.baidu.com/s/1myWbxYtMnloqdjJMyhpsNw>
+- 提取码：`svgj`
+
 ## 快速开始
 
 ### 1. 配置 API
@@ -204,7 +211,7 @@ docs/            # PR-01～PR-05 设计文档（pr-*.md）
 
 ## Demo 视频
 
-（提交后在此附上链接）
+`AI_English_DEMO.mp4`（约 12 分钟）— [百度网盘](https://pan.baidu.com/s/1myWbxYtMnloqdjJMyhpsNw)，提取码：`svgj`
 
 ## License
 

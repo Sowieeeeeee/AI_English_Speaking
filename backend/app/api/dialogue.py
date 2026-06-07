@@ -89,6 +89,12 @@ async def post_dialogue(
         mock_llm=used_mock_llm,
     )
 
+    # Auto-save current state to disk (no scoring, no end)
+    try:
+        session_store.auto_save(session_id)
+    except Exception:
+        pass
+
     assistant_audio_base64 = ""
     assistant_audio_mime = "audio/mpeg"
     mock_tts = True

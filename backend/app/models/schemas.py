@@ -80,6 +80,10 @@ class SessionStartResponse(BaseModel):
         default="",
         description="Compact page/section outline when structured material is available.",
     )
+    resume_session_id: str = Field(
+        default="",
+        description="Non-empty when an unfinished session exists for this scenario.",
+    )
 
 
 class TranscriptTurn(BaseModel):
@@ -110,12 +114,16 @@ class ScoreDetail(BaseModel):
     vocabulary: int = Field(ge=1, le=10)
     overall: int = Field(ge=1, le=10)
     feedback: str = ""
+    correction: str = ""
+    has_chinese: bool = False
 
 
 class TurnScore(BaseModel):
     scored_at: str = ""
     mock: bool = True
     turns: list[ScoreDetail] = []
+    summary_audio_text: str = ""
+    keywords: list[str] = []
 
 
 class SessionSummaryResponse(BaseModel):

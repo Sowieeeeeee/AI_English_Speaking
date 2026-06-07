@@ -96,6 +96,16 @@
 
       <section class="card hidden" id="section-history">
         <h2>📋 Saved Sessions</h2>
+        <div class="history-toolbar">
+          <select id="history-filter" class="history-filter">
+            <option value="">All scenarios</option>
+            <option value="interview">Interview</option>
+            <option value="ordering">Ordering</option>
+            <option value="meeting">Meeting</option>
+            <option value="custom">Custom</option>
+          </select>
+          <button id="btn-refresh-history" class="btn small">🔄 Refresh</button>
+        </div>
         <div id="history-list" class="history-list"></div>
       </section>
     </main>

@@ -114,6 +114,7 @@ pytest
 | 语音友好公式与符号（TTS 朗读修复） | ✅ PR-05i |
 | 多轮对话记录与质量评分 | ✅ PR-06 |
 | 逐条回放、记录管理、自动保存/恢复 | ✅ PR-06b |
+| 语法纠正、中文检测、成长激励、口语总结 | ✅ PR-06c |
 | PPTX 解析 / 场景模板与历史 | 🔜 PR-04e / PR-05g |
 
 ## PR 路线图
@@ -171,17 +172,15 @@ pytest
 |--------|------|------|
 | PR-06 | 会话持久化（`sessions/{id}.json`）；LLM 5 维评分（语法/流利度/相关性/词汇量/综合 + 改进建议）；`GET /api/sessions` 列表；`GET /api/session/{id}/summary`；前端评分面板 + 历史列表 | [pr-06-history-and-scoring.md](docs/pr-06-history-and-scoring.md) |
 | PR-06b | 逐条回放（浏览器 speechSynthesis）+ 整体顺序回放；记录管理（按场景筛选、删除、复制文本）；每轮自动保存 + 30s 定时器兜底；断点恢复（刷新后提示继续未完成会话）；`DELETE /api/sessions/{id}`；`POST /api/session/{id}/autosave` + `/resume` | [pr-06b-replay-management-autosave.md](docs/pr-06b-replay-management-autosave.md) |
+| PR-06c | 语法纠正（grammar < 6 给出修正句）；中文检测惩罚（中英混杂强制低分）；成长激励（🌱🌿🌳🏆 等级 + 🔥 连续天数 streak）；口语化 AI 总结 + 🔊 播放；场景高频关键词 5-7 个 | [pr-06c-correction-growth-summary.md](docs/pr-06c-correction-growth-summary.md) |
 
 ### Git 分支栈（参考）
 
 ```text
-main
- └── feat/pr-04c-context-upload
-      └── … → feat/pr-05ef-elicitation-latency  (05e+05f 已推送)
-           └── feat/pr-05h-structured-material
-                └── feat/pr-05i-speech-friendly-formulas
-                     └── feat/pr-06-history-and-scoring
-                          └── feat/pr-06b-replay-management-autosave  ← current
+master
+ └── feat/pr-06-history-and-scoring         (多轮记录 + 评分)
+      └── feat/pr-06b-replay-management-autosave  (回放 + 管理 + 自动保存)
+           └── feat/pr-06c-correction-growth-summary  (纠正 + 成长 + 总结) ← current
 ```
 
 ## 项目结构

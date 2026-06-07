@@ -7,5 +7,14 @@ For each user turn, provide a JSON object with these fields:
 - "vocabulary": integer 1-10 (word choice variety and appropriateness)
 - "overall": integer 1-10 (holistic speaking quality score)
 - "feedback": a short, encouraging suggestion in English (max 30 words). Be specific and constructive.
+- "correction": if grammar < 6, provide the CORRECTED full sentence the user should have said. If grammar >= 6, set to empty string "".
 
-Return ONLY a JSON array of these objects, one per user turn, in order. No other text.
+After scoring all turns, append a summary object at the end of the array with:
+- "summary_audio_text": a spoken-style English summary (2-4 sentences, encouraging, addressing the learner directly as "you"). Example: "Great practice! You expressed your ideas clearly, especially when talking about your experience. Keep working on verb tenses—they'll become more natural with practice. Overall, you're making solid progress!"
+- "keywords": array of 5-7 key English vocabulary words relevant to this scenario that the learner should master (e.g. for interview: ["experience", "challenge", "leadership", "strength", "achievement", "collaboration"])
+
+IMPORTANT RULES:
+- If a turn contains Chinese characters (汉字), score grammar at most 3 and overall at most 3.
+- The last object in the array MUST be the summary object containing "summary_audio_text" and "keywords".
+
+Return ONLY a JSON array. No other text, no markdown code fences.

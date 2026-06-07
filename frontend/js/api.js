@@ -76,12 +76,28 @@ const API = {
     return this.get(`/api/session/${sessionId}/summary`);
   },
 
-  listSessions() {
-    return this.get("/api/sessions");
+  listSessions(activeOnly = false) {
+    const qs = activeOnly ? "?active=true" : "";
+    return this.get(`/api/sessions${qs}`);
   },
 
   getSavedSession(sessionId) {
     return this.get(`/api/sessions/${sessionId}`);
+  },
+
+  deleteSession(sessionId) {
+    return fetch(`/api/sessions/${sessionId}`, { method: "DELETE" }).then((r) => {
+      if (!r.ok) throw new Error("Failed to delete session");
+      return r.json();
+    });
+  },
+
+  autoSave(sessionId) {
+    return this.post(`/api/session/${sessionId}/autosave`, {});
+  },
+
+  resumeSession(sessionId) {
+    return this.post(`/api/session/${sessionId}/resume`, {});
   },
 
   endSession(sessionId) {

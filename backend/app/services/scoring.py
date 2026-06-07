@@ -12,6 +12,8 @@ from backend.app.services.llm import QWEN_CHAT_BASE
 logger = logging.getLogger(__name__)
 
 PROMPTS_DIR = PROJECT_ROOT / "backend" / "app" / "prompts"
+_HAN_RE = re.compile(r"[一-鿿㐀-䶿]")
+
 MOCK_FEEDBACKS = [
     "Try to use more varied vocabulary in your responses.",
     "Good job! Pay attention to verb tenses next time.",
@@ -22,6 +24,31 @@ MOCK_FEEDBACKS = [
     "Great effort! Make sure your subject-verb agreement is consistent.",
     "Good flow. Try using connecting words to link your ideas.",
 ]
+
+MOCK_CORRECTIONS = [
+    "I have been working here for three years.",
+    "She doesn't like the proposed solution.",
+    "If I had more time, I would explain further.",
+    "The meeting was scheduled for Monday morning.",
+    "Could you tell me more about that experience?",
+]
+
+MOCK_KEYWORDS: dict[str, list[str]] = {
+    "interview": ["experience", "challenge", "leadership", "teamwork", "strength", "achievement", "collaboration"],
+    "ordering": ["order", "menu", "recommendation", "appetizer", "beverage", "dessert", "special"],
+    "meeting": ["deadline", "update", "priority", "blocker", "milestone", "feedback", "agenda"],
+    "custom": ["practice", "improve", "express", "describe", "explain", "suggest", "discuss"],
+}
+
+MOCK_SUMMARIES = [
+    "Great practice session! You expressed yourself clearly and stayed on topic throughout the conversation. Your responses are becoming more natural. Keep practicing and you'll see even more improvement!",
+    "Well done today! You handled the conversation with confidence and showed good vocabulary range. Try to work on making your answers flow more smoothly. You're making real progress—keep it up!",
+    "Nice work in this session! Your relevance to the questions was strong, and you showed good comprehension. A bit more variety in sentence structure would take you to the next level. Overall, you're on the right track!",
+]
+
+
+def _has_chinese(text: str) -> bool:
+    return bool(_HAN_RE.search(text))
 
 
 def _effective_llm_key() -> str:
@@ -45,30 +72,40 @@ def _user_turns_from_transcript(transcript: list[dict]) -> list[dict]:
     return user_turns
 
 
-def _mock_scoring(user_turns: list[dict]) -> dict:
+def _mock_scoring(user_turns: list[dict], scenario_id: str) -> dict:
     """Generate plausible mock scores without calling LLM."""
     scored_turns: list[dict] = []
     for ut in user_turns:
-        grammar = random.randint(6, 9)
+        has_ch = _has_chinese(ut["text"])
+        grammar = random.randint(1, 3) if has_ch else random.randint(6, 9)
         fluency = random.randint(5, 9)
         relevance = random.randint(6, 10)
         vocabulary = random.randint(5, 9)
-        overall = round((grammar + fluency + relevance + vocabulary) / 4)
-        scored_turns.append(
-            {
-                "turn_index": ut["turn_index"],
-                "grammar": grammar,
-                "fluency": fluency,
-                "relevance": relevance,
-                "vocabulary": vocabulary,
-                "overall": overall,
-                "feedback": random.choice(MOCK_FEEDBACKS),
-            }
-        )
+        overall = random.randint(1, 3) if has_ch else round((grammar + fluency + relevance + vocabulary) / 4)
+        turn: dict = {
+            "turn_index": ut["turn_index"],
+            "grammar": grammar,
+            "fluency": fluency,
+            "relevance": relevance,
+            "vocabulary": vocabulary,
+            "overall": overall,
+            "feedback": "Avoid mixing Chinese with English. Express entirely in English."
+            if has_ch
+            else random.choice(MOCK_FEEDBACKS),
+            "correction": "",
+            "has_chinese": has_ch,
+        }
+        if grammar < 6 and not has_ch:
+            turn["correction"] = random.choice(MOCK_CORRECTIONS)
+        scored_turns.append(turn)
+
+    kw = MOCK_KEYWORDS.get(scenario_id, MOCK_KEYWORDS["custom"])
     return {
         "scored_at": "",
         "mock": True,
         "turns": scored_turns,
+        "summary_audio_text": random.choice(MOCK_SUMMARIES),
+        "keywords": random.sample(kw, min(6, len(kw))),
     }
 
 
@@ -100,11 +137,11 @@ async def _llm_scoring(user_turns: list[dict], scenario_id: str) -> dict:
             {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.3,
-        "max_tokens": 150 * max(len(user_turns), 1),
+        "max_tokens": 350 * max(len(user_turns), 1),
     }
 
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=90.0) as client:
             response = await client.post(
                 url,
                 headers={
@@ -116,25 +153,40 @@ async def _llm_scoring(user_turns: list[dict], scenario_id: str) -> dict:
             if response.is_error:
                 preview = response.text[:300]
                 logger.warning("LLM scoring error %s: %s", response.status_code, preview)
-                return _mock_scoring(user_turns)
+                return _mock_scoring(user_turns, scenario_id)
 
             body = response.json()
             content = body["choices"][0]["message"]["content"]
-            scores = _parse_scoring_json(content, user_turns)
+            items = _parse_scoring_json(content, user_turns)
 
     except Exception as exc:
         logger.warning("LLM scoring failed, using mock: %s", exc)
-        return _mock_scoring(user_turns)
+        return _mock_scoring(user_turns, scenario_id)
 
-    # Fill in turn_index from user_turns to ensure alignment
-    for i, score in enumerate(scores):
-        if i < len(user_turns):
-            score["turn_index"] = user_turns[i]["turn_index"]
+    # Separate turn scores from summary object
+    turns: list[dict] = []
+    summary_audio_text = ""
+    keywords: list[str] = []
+    for i, item in enumerate(items):
+        if "summary_audio_text" in item:
+            summary_audio_text = item.get("summary_audio_text", "")
+            keywords = item.get("keywords", [])
+        else:
+            if i < len(user_turns):
+                item["turn_index"] = user_turns[i]["turn_index"]
+                item.setdefault("correction", "")
+                item["has_chinese"] = _has_chinese(user_turns[i]["text"])
+                if item["has_chinese"]:
+                    item["grammar"] = min(item.get("grammar", 3), 3)
+                    item["overall"] = min(item.get("overall", 3), 3)
+            turns.append(item)
 
     return {
         "scored_at": datetime.now(timezone.utc).isoformat(),
         "mock": False,
-        "turns": scores,
+        "turns": turns,
+        "summary_audio_text": summary_audio_text,
+        "keywords": keywords,
     }
 
 
@@ -182,24 +234,21 @@ def score_session_sync(transcript: list[dict], scenario_id: str) -> dict:
 
 
 async def _score_session(transcript: list[dict], scenario_id: str) -> dict:
-    """Score all user turns in a session transcript.
-
-    Args:
-        transcript: List of turn dicts with role, text, at.
-        scenario_id: The scenario identifier.
-
-    Returns:
-        Scoring dict: {scored_at, mock, turns: [{turn_index, grammar, fluency, relevance, vocabulary, overall, feedback}]}
-    """
     from datetime import datetime, timezone
 
     user_turns = _user_turns_from_transcript(transcript)
     if not user_turns:
-        return {"scored_at": datetime.now(timezone.utc).isoformat(), "mock": True, "turns": []}
+        return {
+            "scored_at": datetime.now(timezone.utc).isoformat(),
+            "mock": True,
+            "turns": [],
+            "summary_audio_text": "",
+            "keywords": [],
+        }
 
     api_key = _effective_llm_key()
     if not api_key:
-        result = _mock_scoring(user_turns)
+        result = _mock_scoring(user_turns, scenario_id)
         result["scored_at"] = datetime.now(timezone.utc).isoformat()
         return result
 

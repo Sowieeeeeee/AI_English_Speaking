@@ -169,8 +169,11 @@ class SessionStore:
         )
         return record
 
-    def list_saved_sessions(self, limit: int = MAX_LIST_ITEMS) -> list[dict]:
-        """Return metadata for saved sessions, newest first."""
+    def list_saved_sessions(
+        self, limit: int = MAX_LIST_ITEMS, active_only: bool = False
+    ) -> list[dict]:
+        """Return metadata for saved sessions, newest first.
+        If active_only is True, only return sessions that are not ended."""
         _ensure_sessions_dir()
         result: list[dict] = []
         try:
@@ -182,11 +185,18 @@ class SessionStore:
         except OSError:
             paths = []
 
-        for path in paths[:limit]:
+        for path in paths:
+            if len(result) >= limit:
+                break
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
             except (json.JSONDecodeError, OSError):
                 continue
+
+            ended = data.get("ended_at")
+            if active_only and ended:
+                continue
+
             messages = data.get("messages", [])
             user_turns = sum(1 for m in messages if m.get("role") == "user")
             result.append(
@@ -195,12 +205,54 @@ class SessionStore:
                     "scenario_id": data.get("scenario_id", ""),
                     "mode": data.get("mode", "turn"),
                     "created_at": data.get("created_at", ""),
-                    "ended_at": data.get("ended_at", ""),
+                    "ended_at": data.get("ended_at") or "",
                     "turn_count": user_turns,
                     "has_scoring": bool(data.get("scoring")),
                 }
             )
         return result
+
+    def auto_save(self, session_id: str) -> bool:
+        """Save current session state to disk without ending or scoring."""
+        record = self._sessions.get(session_id)
+        if record is None:
+            return False
+        _ensure_sessions_dir()
+        data = _serialize_record(record)
+        _session_path(session_id).write_text(
+            json.dumps(data, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        return True
+
+    def delete_from_disk(self, session_id: str) -> bool:
+        """Delete a saved session JSON file from disk."""
+        path = _session_path(session_id)
+        if not path.is_file():
+            return False
+        try:
+            path.unlink()
+        except OSError:
+            return False
+        return True
+
+    def get_active_session(self, scenario_id: str) -> SessionRecord | None:
+        """Find an active (not ended) session in memory for a scenario."""
+        for record in self._sessions.values():
+            if record.scenario_id == scenario_id and record.ended_at is None:
+                return record
+        return None
+
+    def adopt_session(self, session_id: str) -> SessionRecord | None:
+        """Load a session from disk into memory so it can be continued."""
+        record = self.load_from_disk(session_id)
+        if record is None:
+            return None
+        if record.ended_at is not None:
+            return None  # already ended, can't resume
+        record.ended_at = None  # ensure it's active
+        self._sessions[session_id] = record
+        return record
 
     # ── helpers ────────────────────────────────────────────────
 

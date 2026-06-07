@@ -307,3 +307,60 @@ async def end_session(body: SessionEndRequest) -> dict:
     }
 
 
+@router.post("/{session_id}/autosave")
+def autosave_session(session_id: str) -> dict:
+    """Save current session state to disk without ending or scoring."""
+    if not session_store.auto_save(session_id):
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"session_id": session_id, "saved": True}
+
+
+@router.post("/{session_id}/resume")
+def resume_session(session_id: str) -> SessionStartResponse:
+    """Resume an interrupted session."""
+    from backend.app.core.scenario_catalog import get_scenario
+
+    record = session_store.adopt_session(session_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Session not found or already ended")
+
+    scenario = get_scenario(record.scenario_id)
+    if scenario is None:
+        raise HTTPException(status_code=404, detail=f"Unknown scenario: {record.scenario_id}")
+
+    role_label = _role_label_for_session(record, scenario)
+    opening_reply = ""
+    for msg in record.messages:
+        if msg.get("role") == "assistant" and msg.get("kind") == "opening":
+            opening_reply = msg.get("text", "")
+            break
+
+    return SessionStartResponse(
+        session_id=session_id,
+        scenario_id=record.scenario_id,
+        scenario_name=scenario.name,
+        role_label=role_label,
+        theme=scenario.theme,
+        mode=record.mode,  # type: ignore[arg-type]
+        opening_reply=opening_reply,
+        practice_hint=scenario.practice_hint,
+        variant_id="",
+        variant_label="",
+        variant_label_zh="",
+        scene_hint="",
+        scene_description="",
+        mock_opening=True,
+        opening_audio_base64="",
+        opening_audio_mime="audio/mpeg",
+        context_loaded=bool(record.context_material),
+        context_type=(record.context_material or {}).get("context_type", ""),
+        context_filename=(record.context_material or {}).get("filename", ""),
+        context_preview=(record.context_material or {}).get("preview", ""),
+        context_excerpt=(record.context_material or {}).get("excerpt", ""),
+        context_char_count=int((record.context_material or {}).get("char_count") or 0),
+        extraction_method=(record.context_material or {}).get("extraction_method", ""),
+        context_has_structure=bool((record.context_material or {}).get("structure_version")),
+        context_page_count=int((record.context_material or {}).get("page_count") or 0),
+        context_outline=(record.context_material or {}).get("outline_text", ""),
+        resume_session_id="",
+    )

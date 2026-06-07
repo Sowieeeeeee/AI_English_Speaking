@@ -717,16 +717,40 @@ async function startPractice() {
     btn.textContent = "Preparing…";
   }
 
+  // Check for active (unfinished) session to resume
+  let resumeSessionId = null;
   try {
-    const contextFile = scenarioContextFiles[scenarioId] || null;
-    const customOptions = isCustomScenario(scenarioId)
-      ? {
-          description: document.getElementById("custom-scene-description")?.value.trim() || "",
-          aiRole: document.getElementById("custom-ai-role")?.value.trim() || "",
-          userRole: document.getElementById("custom-user-role")?.value.trim() || "",
-        }
-      : null;
-    const session = await API.startSession(scenarioId, mode, contextFile, customOptions);
+    const activeSessions = await API.listSessions(true);
+    const match = activeSessions.find((s) => s.scenario_id === scenarioId);
+    if (match) {
+      const doResume = confirm(
+        `You have an unfinished "${scenarioId}" session (${match.turn_count} turns). Resume where you left off?`
+      );
+      if (doResume) {
+        resumeSessionId = match.session_id;
+      }
+    }
+  } catch (e) {
+    // Silently skip resume check
+  }
+
+  try {
+    let session;
+
+    if (resumeSessionId) {
+      session = await API.resumeSession(resumeSessionId);
+    } else {
+      const contextFile = scenarioContextFiles[scenarioId] || null;
+      const customOptions = isCustomScenario(scenarioId)
+        ? {
+            description: document.getElementById("custom-scene-description")?.value.trim() || "",
+            aiRole: document.getElementById("custom-ai-role")?.value.trim() || "",
+            userRole: document.getElementById("custom-user-role")?.value.trim() || "",
+          }
+        : null;
+      session = await API.startSession(scenarioId, mode, contextFile, customOptions);
+    }
+
     state.sessionId = session.session_id;
     state.sessionMeta = session;
     state.mode = session.mode || mode;
@@ -735,6 +759,9 @@ async function startPractice() {
     state.turns = [];
     state.realtimeActive = false;
     state.preparingRealtime = false;
+
+    // Start auto-save timer
+    startAutoSave(session.session_id);
 
     const log = getChatLog(scenarioId);
     if (log) log.innerHTML = "";
@@ -760,13 +787,34 @@ async function startPractice() {
       appendBubble(
         scenarioId,
         "system",
-        "This is the dedicated chat for \"" + session.scenario_name + "\". Other scenarios stay separate."
+        resumeSessionId
+          ? "Resumed session. Continue where you left off."
+          : "This is the dedicated chat for \"" + session.scenario_name + "\". Other scenarios stay separate."
       );
       pushTurn(state, {
         role: "assistant",
         text: session.opening_reply,
         kind: "opening",
       });
+
+      // For resume: restore previous chat bubbles
+      if (resumeSessionId) {
+        try {
+          const summary = await API.getSummary(resumeSessionId);
+          summary.turns.forEach((turn) => {
+            if (turn.role === "user") {
+              appendUserBubble(scenarioId, turn.text, "", null);
+            } else if (turn.role === "assistant" && turn.kind !== "opening") {
+              appendAssistantBubble(scenarioId, session.role_label, turn.text);
+            }
+          });
+          summary.turns.forEach((turn) => {
+            pushTurn(state, { role: turn.role, text: turn.text, kind: turn.kind });
+          });
+        } catch (e) {
+          // If loading history fails, continue with fresh session
+        }
+      }
     }
 
     document.getElementById("section-practice").classList.remove("hidden");
@@ -1072,17 +1120,123 @@ function renderScoring(scoring, roleLabel) {
     .join("");
 }
 
+// ── Speech Replay (browser speechSynthesis) ──────────────
+
+const SpeechReplay = (() => {
+  let currentUtterance = null;
+
+  function speak(text, onEnd) {
+    stop();
+    if (!window.speechSynthesis) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "en-US";
+    u.rate = 0.95;
+    currentUtterance = u;
+    u.onend = () => {
+      currentUtterance = null;
+      if (onEnd) onEnd();
+    };
+    u.onerror = () => { currentUtterance = null; if (onEnd) onEnd(); };
+    window.speechSynthesis.speak(u);
+  }
+
+  function stop() {
+    if (window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    currentUtterance = null;
+  }
+
+  function isSpeaking() {
+    return !!currentUtterance && window.speechSynthesis && window.speechSynthesis.speaking;
+  }
+
+  return { speak, stop, isSpeaking };
+})();
+
+// ── Copy to clipboard ────────────────────────────────────
+
+function copyToClipboard(text) {
+  navigator.clipboard.writeText(text).then(() => {
+    let toast = document.getElementById("copy-toast");
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.id = "copy-toast";
+      toast.className = "copy-toast";
+      document.body.appendChild(toast);
+    }
+    toast.textContent = "Copied!";
+    toast.classList.add("show");
+    setTimeout(() => toast.classList.remove("show"), 1500);
+  }).catch(() => {});
+}
+
+// ── Auto-save timer ──────────────────────────────────────
+
+let autoSaveTimer = null;
+let autoSaveSessionId = null;
+
+function startAutoSave(sessionId) {
+  stopAutoSave();
+  autoSaveSessionId = sessionId;
+  autoSaveTimer = setInterval(() => {
+    if (autoSaveSessionId) {
+      API.autoSave(autoSaveSessionId).catch(() => {});
+    }
+  }, 30000);
+}
+
+function stopAutoSave() {
+  if (autoSaveTimer) {
+    clearInterval(autoSaveTimer);
+    autoSaveTimer = null;
+  }
+  autoSaveSessionId = null;
+}
+
+// ── Transcript rendering with replay/copy buttons ────────
+
 function renderTranscript(transcript, roleLabel) {
   const log = document.getElementById("transcript-log");
   log.innerHTML = "";
 
-  transcript.turns.forEach((turn) => {
+  transcript.turns.forEach((turn, idx) => {
     const line = document.createElement("div");
     line.className = `transcript-line ${turn.role}`;
     const speaker =
       turn.role === "user" ? "You" : roleLabel || transcript.role_label || "Assistant";
-    line.innerHTML = `<span class="speaker">${speaker}:</span><span class="text"></span>`;
+
+    line.innerHTML = `
+      <span class="speaker">${speaker}:</span>
+      <span class="text"></span>
+      <span class="turn-actions">
+        <button class="btn-replay-turn" data-turn-idx="${idx}" title="Replay aloud">🔊</button>
+        <button class="btn-copy-turn" data-turn-idx="${idx}" title="Copy text">📋</button>
+      </span>`;
     line.querySelector(".text").textContent = turn.text;
+
+    // Replay button
+    line.querySelector(".btn-replay-turn").addEventListener("click", function () {
+      const btn = this;
+      if (SpeechReplay.isSpeaking()) {
+        SpeechReplay.stop();
+        btn.classList.remove("playing");
+        btn.textContent = "🔊";
+        return;
+      }
+      btn.classList.add("playing");
+      btn.textContent = "⏹";
+      SpeechReplay.speak(turn.text, () => {
+        btn.classList.remove("playing");
+        btn.textContent = "🔊";
+      });
+    });
+
+    // Copy button
+    line.querySelector(".btn-copy-turn").addEventListener("click", () => {
+      copyToClipboard(turn.text);
+    });
+
     log.appendChild(line);
   });
 }
@@ -1223,6 +1377,7 @@ if (btnClearContext) {
 async function loadHistory() {
   const historySection = document.getElementById("section-history");
   const historyList = document.getElementById("history-list");
+  const filterEl = document.getElementById("history-filter");
   if (!historySection || !historyList) return;
 
   historySection.classList.remove("hidden");
@@ -1230,35 +1385,54 @@ async function loadHistory() {
   document.getElementById("section-practice").classList.add("hidden");
   historyList.innerHTML = '<p class="placeholder">Loading saved sessions…</p>';
 
+  const filterScenario = filterEl ? filterEl.value : "";
+
   try {
     const sessions = await API.listSessions();
+    const filtered = filterScenario
+      ? sessions.filter((s) => s.scenario_id === filterScenario)
+      : sessions;
+
     if (!sessions.length) {
       historyList.innerHTML = '<p class="placeholder">No saved sessions yet. Complete a practice to see it here.</p>';
       return;
     }
 
-    historyList.innerHTML = sessions
+    if (!filtered.length) {
+      historyList.innerHTML = `<p class="placeholder">No sessions for "${filterScenario}".</p>`;
+      return;
+    }
+
+    historyList.innerHTML = filtered
       .map((s) => {
         const date = s.ended_at
           ? new Date(s.ended_at).toLocaleString()
           : s.created_at
             ? new Date(s.created_at).toLocaleString()
             : "—";
-        const badge = s.has_scoring
+        const activeBadge = s.ended_at
+          ? ""
+          : '<span class="history-badge unscored">Active</span>';
+        const scoreBadge = s.has_scoring
           ? '<span class="history-badge scored">Scored</span>'
-          : '<span class="history-badge unscored">No score</span>';
+          : "";
         return `
         <div class="history-item" data-session-id="${s.session_id}">
           <div class="history-meta">
             <strong>${s.scenario_id} · ${s.mode} mode</strong>
-            <span>${date} · ${s.turn_count} turns ${badge}</span>
+            <span>${date} · ${s.turn_count} turns ${activeBadge} ${scoreBadge}</span>
+          </div>
+          <div class="history-actions">
+            <button class="btn-history-delete" data-delete-id="${s.session_id}" title="Delete">🗑</button>
           </div>
         </div>`;
       })
       .join("");
 
+    // Click to view session
     historyList.querySelectorAll(".history-item").forEach((item) => {
-      item.addEventListener("click", async () => {
+      item.addEventListener("click", async (e) => {
+        if (e.target.closest(".btn-history-delete")) return;
         const sid = item.dataset.sessionId;
         historyList.innerHTML = '<p class="placeholder">Loading session…</p>';
         try {
@@ -1270,9 +1444,24 @@ async function loadHistory() {
           transcriptPanel.classList.remove("hidden");
           renderTranscript(summary, summary.role_label);
           renderScoring(summary.scoring, summary.role_label);
-          document.getElementById("btn-play-all").classList.add("hidden");
-        } catch (e) {
-          historyList.innerHTML = `<p class="placeholder">Failed to load session: ${e.message}</p>`;
+          document.getElementById("btn-play-all").classList.remove("hidden");
+        } catch (err) {
+          historyList.innerHTML = `<p class="placeholder">Failed to load session: ${err.message}</p>`;
+        }
+      });
+    });
+
+    // Delete buttons
+    historyList.querySelectorAll(".btn-history-delete").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const sid = btn.dataset.deleteId;
+        if (!confirm("Delete this session? This cannot be undone.")) return;
+        try {
+          await API.deleteSession(sid);
+          loadHistory();
+        } catch (err) {
+          alert(`Failed to delete: ${err.message}`);
         }
       });
     });
@@ -1282,6 +1471,15 @@ async function loadHistory() {
 }
 
 document.getElementById("btn-history").addEventListener("click", loadHistory);
+
+const historyFilterEl = document.getElementById("history-filter");
+if (historyFilterEl) {
+  historyFilterEl.addEventListener("change", () => loadHistory());
+}
+const btnRefreshHistory = document.getElementById("btn-refresh-history");
+if (btnRefreshHistory) {
+  btnRefreshHistory.addEventListener("click", () => loadHistory());
+}
 
 initHealth();
 loadScenarios();

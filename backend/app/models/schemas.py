@@ -80,6 +80,10 @@ class SessionStartResponse(BaseModel):
         default="",
         description="Compact page/section outline when structured material is available.",
     )
+    resume_session_id: str = Field(
+        default="",
+        description="Non-empty when an unfinished session exists for this scenario.",
+    )
 
 
 class TranscriptTurn(BaseModel):

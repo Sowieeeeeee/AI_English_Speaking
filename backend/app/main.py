@@ -44,9 +44,9 @@ app.include_router(summary.router, prefix="/api")
 # ── Sessions collection (outside /session prefix) ──────────────
 
 @app.get("/api/sessions", response_model=list[SessionListItem])
-def list_sessions():
-    """List saved sessions (newest first)."""
-    return session_store.list_saved_sessions()
+def list_sessions(active: bool = False):
+    """List saved sessions (newest first). Pass ?active=true for unfinished only."""
+    return session_store.list_saved_sessions(active_only=active)
 
 
 @app.get("/api/sessions/{session_id}", response_model=SessionSummaryResponse)
@@ -116,6 +116,16 @@ def get_saved_session(session_id: str):
         context_loaded=bool(record.context_material),
         context_filename=context_filename,
     )
+
+
+@app.delete("/api/sessions/{session_id}")
+def delete_session(session_id: str):
+    """Delete a saved session from disk."""
+    from fastapi import HTTPException
+
+    if not session_store.delete_from_disk(session_id):
+        raise HTTPException(status_code=404, detail="Session not found on disk")
+    return {"session_id": session_id, "deleted": True}
 
 
 if FRONTEND_DIR.is_dir():

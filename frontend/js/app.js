@@ -1041,6 +1041,50 @@ function renderStars(score) {
   return stars;
 }
 
+// ── Level & streak helpers ────────────────────────────────
+
+function getLevel(avgScore) {
+  if (avgScore >= 9) return { emoji: "🏆", label: "Fluent", msg: "Near-native fluency!" };
+  if (avgScore >= 7) return { emoji: "🌳", label: "Confident", msg: "Speaking with confidence!" };
+  if (avgScore >= 5) return { emoji: "🌿", label: "Growing", msg: "Making good progress!" };
+  return { emoji: "🌱", label: "Beginner", msg: "Every conversation makes you better!" };
+}
+
+function calcStreak(sessions) {
+  if (!sessions || !sessions.length) return 0;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  let streak = 0;
+  for (let d = 0; d < 7; d++) {
+    const check = new Date(today);
+    check.setDate(check.getDate() - d);
+    const checkStr = check.toISOString().slice(0, 10);
+    const hasSession = sessions.some((s) => {
+      const ended = s.ended_at ? new Date(s.ended_at) : null;
+      return ended && ended.toISOString().slice(0, 10) === checkStr && s.turn_count >= 3;
+    });
+    if (hasSession) streak++;
+    else break;
+  }
+  return streak;
+}
+
+function calcTrend(currentAvg, sessions, currentScenarioId) {
+  const sameScenario = sessions
+    .filter((s) => s.scenario_id === currentScenarioId && s.has_scoring)
+    .slice(0, 2);
+  if (sameScenario.length < 2) return "";
+  try {
+    // The second item is the previous session (current not in list yet)
+    // We need to fetch saved session to get its score... skip for now
+    return "";
+  } catch (e) {
+    return "";
+  }
+}
+
+// ── Scoring rendering ──────────────────────────────────────
+
 function renderScoring(scoring, roleLabel) {
   const scoringPanel = document.getElementById("scoring-panel");
   const overallEl = document.getElementById("scoring-overall");
@@ -1070,6 +1114,7 @@ function renderScoring(scoring, roleLabel) {
     scoring.turns.reduce((s, t) => s + t.vocabulary, 0) / scoring.turns.length
   );
 
+  const level = getLevel(avgOverall);
   const mockBadge = scoring.mock
     ? '<span class="scoring-mock-badge">MOCK scores</span>'
     : "";
@@ -1077,6 +1122,11 @@ function renderScoring(scoring, roleLabel) {
   overallEl.innerHTML = `
     <div class="overall-score">${avgOverall} <span style="font-size:1rem;color:var(--muted);">/ 10</span>${mockBadge}</div>
     <div class="overall-stars">${renderStars(avgOverall)}</div>
+    <div class="scoring-level">
+      <span class="level-emoji">${level.emoji}</span>
+      <span class="level-label">${level.label}</span>
+      <span class="level-msg">— ${level.msg}</span>
+    </div>
     <div class="scoring-dimensions">
       <div class="scoring-dim">
         <div class="dim-label">Grammar</div>
@@ -1101,23 +1151,67 @@ function renderScoring(scoring, roleLabel) {
     </div>
   `;
 
+  // Turn-by-turn
   turnsEl.innerHTML = scoring.turns
     .map(
       (t, i) => `
-    <div class="scoring-turn">
-      <div class="turn-text">Turn ${i + 1}</div>
+    <div class="scoring-turn ${t.has_chinese ? "has-chinese" : ""}">
+      <div class="turn-text">Turn ${i + 1} ${t.has_chinese ? ' <span class="chinese-badge">⚠️ Contains Chinese</span>' : ""}</div>
       <div class="turn-scores">
-        <span>Grammar <span class="score-num">${t.grammar}</span></span>
+        <span>Grammar <span class="score-num ${t.grammar < 6 ? "score-low" : ""}">${t.grammar}</span></span>
         <span>Fluency <span class="score-num">${t.fluency}</span></span>
         <span>Relevance <span class="score-num">${t.relevance}</span></span>
         <span>Vocabulary <span class="score-num">${t.vocabulary}</span></span>
-        <span>Overall <span class="score-num">${t.overall}/10</span></span>
+        <span>Overall <span class="score-num ${t.overall < 5 ? "score-low" : ""}">${t.overall}/10</span></span>
       </div>
+      ${t.has_chinese ? '<div class="turn-chinese-hint">Try expressing entirely in English next time.</div>' : ""}
       ${t.feedback ? `<div class="turn-feedback">${t.feedback}</div>` : ""}
+      ${t.correction ? `<div class="turn-correction">💡 Suggested correction:<br><em>"${t.correction}"</em></div>` : ""}
     </div>
   `
     )
     .join("");
+
+  // Summary audio + keywords
+  let summaryHtml = "";
+  if (scoring.summary_audio_text) {
+    summaryHtml += `
+    <div class="scoring-summary">
+      <div class="summary-header">
+        <span>🔈 Spoken Summary</span>
+        <button class="btn small btn-play-summary">🔊 Play</button>
+      </div>
+      <p class="summary-text">${scoring.summary_audio_text}</p>
+    </div>`;
+  }
+  if (scoring.keywords && scoring.keywords.length) {
+    summaryHtml += `
+    <div class="scoring-keywords">
+      <div class="keywords-label">📝 Key words for this scenario:</div>
+      <div class="keywords-list">
+        ${scoring.keywords.map((kw) => `<span class="keyword-chip">${kw}</span>`).join("")}
+      </div>
+    </div>`;
+  }
+  if (summaryHtml) {
+    turnsEl.insertAdjacentHTML("beforeend", summaryHtml);
+    // Attach summary play button
+    const summaryBtn = turnsEl.querySelector(".btn-play-summary");
+    if (summaryBtn && scoring.summary_audio_text) {
+      const text = scoring.summary_audio_text;
+      summaryBtn.addEventListener("click", () => {
+        if (SpeechReplay.isSpeaking()) {
+          SpeechReplay.stop();
+          summaryBtn.textContent = "🔊 Play";
+          return;
+        }
+        summaryBtn.textContent = "⏹ Stop";
+        SpeechReplay.speak(text, () => {
+          summaryBtn.textContent = "🔊 Play";
+        });
+      });
+    }
+  }
 }
 
 // ── Speech Replay (browser speechSynthesis) ──────────────
@@ -1288,6 +1382,23 @@ async function endPractice(scenarioId) {
         transcriptPanel.classList.remove("hidden");
       }
       renderScoring(summary.scoring, state.sessionMeta?.role_label);
+
+      // Show streak
+      try {
+        const allSessions = await API.listSessions();
+        const streak = calcStreak(allSessions);
+        if (streak > 0) {
+          const streakEl = document.getElementById("scoring-turns");
+          if (streakEl) {
+            streakEl.insertAdjacentHTML(
+              "beforeend",
+              `<div class="scoring-streak">🔥 ${streak}-day streak! ${streak >= 7 ? "You're on fire!" : streak >= 3 ? "Keep it going!" : "Come back tomorrow!"}</div>`
+            );
+          }
+        }
+      } catch (e) {
+        // silently skip
+      }
     } catch (e) {
       summaryEl.textContent = `"${name}" practice ended. Scoring unavailable: ${e.message}`;
       scoringPanel.classList.add("hidden");

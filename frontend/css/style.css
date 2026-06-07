@@ -1143,3 +1143,146 @@ code {
 .copy-toast.show {
   opacity: 1;
 }
+
+/* ── Level badge ───────────────────────────────── */
+
+.scoring-level {
+  text-align: center;
+  margin: 0.5rem 0 0.75rem;
+  font-size: 0.95rem;
+}
+
+.level-emoji {
+  font-size: 1.3rem;
+}
+
+.level-label {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.level-msg {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* ── Chinese warning ───────────────────────────── */
+
+.chinese-badge {
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.7rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.turn-chinese-hint {
+  font-size: 0.8rem;
+  color: #b45309;
+  margin-top: 0.25rem;
+}
+
+.scoring-turn.has-chinese {
+  border-left: 3px solid #f59e0b;
+}
+
+/* ── Low score highlight ───────────────────────── */
+
+.score-low {
+  color: #dc2626 !important;
+}
+
+/* ── Correction ────────────────────────────────── */
+
+.turn-correction {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: #f0fdf4;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.turn-correction em {
+  font-style: italic;
+  color: #15803d;
+}
+
+/* ── Summary audio ─────────────────────────────── */
+
+.scoring-summary {
+  margin-top: 1.25rem;
+  padding: 1rem;
+  background: linear-gradient(135deg, #faf5ff 0%, #eff6ff 100%);
+  border: 1px solid #c4b5fd;
+  border-radius: 10px;
+}
+
+.summary-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 700;
+  font-size: 0.95rem;
+  margin-bottom: 0.5rem;
+}
+
+.summary-text {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.btn-play-summary {
+  white-space: nowrap;
+}
+
+/* ── Keywords ──────────────────────────────────── */
+
+.scoring-keywords {
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.keywords-label {
+  font-weight: 600;
+  font-size: 0.85rem;
+  margin-bottom: 0.5rem;
+}
+
+.keywords-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.keyword-chip {
+  display: inline-block;
+  padding: 0.25rem 0.65rem;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 20px;
+  font-size: 0.82rem;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+/* ── Streak ────────────────────────────────────── */
+
+.scoring-streak {
+  margin-top: 0.75rem;
+  padding: 0.6rem 1rem;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: #dc2626;
+}

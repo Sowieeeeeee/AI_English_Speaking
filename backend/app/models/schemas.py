@@ -114,12 +114,16 @@ class ScoreDetail(BaseModel):
     vocabulary: int = Field(ge=1, le=10)
     overall: int = Field(ge=1, le=10)
     feedback: str = ""
+    correction: str = ""
+    has_chinese: bool = False
 
 
 class TurnScore(BaseModel):
     scored_at: str = ""
     mock: bool = True
     turns: list[ScoreDetail] = []
+    summary_audio_text: str = ""
+    keywords: list[str] = []
 
 
 class SessionSummaryResponse(BaseModel):

@@ -55,9 +55,13 @@ def get_session_summary(session_id: str) -> SessionSummaryResponse:
                         vocabulary=t.get("vocabulary", 0),
                         overall=t.get("overall", 0),
                         feedback=t.get("feedback", ""),
+                        correction=t.get("correction", ""),
+                        has_chinese=t.get("has_chinese", False),
                     )
                     for i, t in enumerate(record.scoring.get("turns", []))
                 ],
+                summary_audio_text=record.scoring.get("summary_audio_text", ""),
+                keywords=record.scoring.get("keywords", []),
             )
         except Exception:
             scoring_data = None

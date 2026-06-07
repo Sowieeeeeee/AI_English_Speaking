@@ -13,43 +13,31 @@
 
 **环境要求：** Python 3.11+
 
-在项目根目录创建 `.env`（可从模板复制）：
+在项目根目录从模板创建 `.env` 并填入**你自己的**百炼 API Key：
 
 ```powershell
 copy .env.example .env
 ```
 
+```bash
+cp .env.example .env
+```
+
+完整字段说明见根目录 [`.env.example`](.env.example)（模板中 Key 均为空，带中文注释）。
+
 #### 方式 A：本地体验（无需 API Key）
 
-默认 `MOCK_MODE=true`，ASR / LLM / TTS / OCR 均走 MOCK，可直接进入第 2 步启动。
+保持 `.env.example` 默认 `MOCK_MODE=true`，或复制后不改 Key，ASR / LLM / TTS / OCR 均走 MOCK，可直接进入第 2 步启动。
 
 #### 方式 B：百炼云端（推荐，完整体验）
 
-1. 打开 [阿里云百炼控制台](https://bailian.console.aliyun.com) 创建 API Key（形如 `sk-...`）。
-2. 编辑 `.env`，至少填写：
+1. 打开 [阿里云百炼控制台](https://bailian.console.aliyun.com) 创建 API Key。
+2. 编辑 `.env`，设置 `MOCK_MODE=false`，并至少填写 `ASR_API_KEY=`（你的密钥）。
+3. `LLM_API_KEY`、`TTS_API_KEY`、`OCR_API_KEY` 可留空，会自动复用 `ASR_API_KEY`。
+4. 保存后执行第 2 步；首页健康检查应显示 `ASR` / `LLM` / `TTS` / `OCR` 为 Qwen（非 MOCK）。
 
-```env
-MOCK_MODE=false
-ASR_API_KEY=sk-你的百炼密钥
-ASR_PROVIDER=qwen
-ASR_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-ASR_MODEL=qwen3-asr-flash
-
-LLM_API_KEY=          # 可留空，自动复用 ASR_API_KEY
-LLM_MODEL=qwen-turbo  # 或 qwen-plus
-
-TTS_ENABLED=true
-TTS_MODEL=cosyvoice-v3-flash
-TTS_VOICE=longanyang
-
-OCR_API_KEY=          # 上传扫描 PDF/图片时需要；可留空并复用 ASR_API_KEY
-OCR_MODEL=qwen-vl-ocr-2025-11-20
-```
-
-3. 保存后执行第 2 步；首页健康检查应显示 `ASR` / `LLM` / `TTS` / `OCR` 为 Qwen（非 MOCK）。
-
-> `.env` 勿提交到 Git（已在 `.gitignore` 中）。通义 ASR、LLM、TTS、OCR 可共用同一百炼 Key。  
-> 其他 Whisper 兼容 ASR 见 [pr-qwen-asr.md](docs/pr-qwen-asr.md) 与 `.env.example` 注释。
+> **安全提示：** 切勿将真实 API Key 写入 README、文档或提交到 Git。`.env` 已在 `.gitignore` 中忽略。  
+> 通义 ASR、LLM、TTS、OCR 可共用同一百炼 Key。其他 Whisper 兼容 ASR 见 [pr-qwen-asr.md](docs/pr-qwen-asr.md)。
 
 | 现象 | 处理 |
 |------|------|
@@ -62,7 +50,7 @@ OCR_MODEL=qwen-vl-ocr-2025-11-20
 **Windows（PowerShell）：**
 
 ```powershell
-cd "d:\CURSOR\code by crusor\AI_English"
+cd <你的项目目录>
 .\run.ps1
 ```
 

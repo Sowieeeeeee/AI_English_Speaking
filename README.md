@@ -13,7 +13,7 @@
 
 **环境要求：** Python 3.11+
 
-在项目根目录从模板创建 `.env` 并填入**你自己的**百炼 API Key：
+复制 [`.env.example`](.env.example) 为 `.env`，填入**你自己的**百炼 API Key（`.env` 勿提交 Git）：
 
 ```powershell
 copy .env.example .env
@@ -23,27 +23,49 @@ copy .env.example .env
 cp .env.example .env
 ```
 
-完整字段说明见根目录 [`.env.example`](.env.example)（模板中 Key 均为空，带中文注释）。
+`.env.example` 与 `.env` 字段保持一致，仅 `*_API_KEY` 留空并带注释。当前模板如下：
+
+```env
+# 通义千问语音识别（百炼 DashScope）
+MOCK_MODE=false
+
+# LLM (dialogue, correction, summary) — PR3 可填同一百炼 Key
+LLM_API_KEY=
+LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+LLM_MODEL=qwen-plus
+
+# ASR — 通义千问 Qwen3-ASR-Flash
+ASR_API_KEY=
+ASR_PROVIDER=qwen
+ASR_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+ASR_MODEL=qwen3-asr-flash
+
+# TTS (text to speech)
+TTS_API_KEY=
+TTS_BASE_URL=
+```
 
 #### 方式 A：本地体验（无需 API Key）
 
-保持 `.env.example` 默认 `MOCK_MODE=true`，或复制后不改 Key，ASR / LLM / TTS / OCR 均走 MOCK，可直接进入第 2 步启动。
+复制后把 `.env` 里的 `MOCK_MODE` 改为 `true`，不填任何 Key；ASR / LLM / TTS 均走 MOCK，可直接进入第 2 步启动。
 
 #### 方式 B：百炼云端（推荐，完整体验）
 
 1. 打开 [阿里云百炼控制台](https://bailian.console.aliyun.com) 创建 API Key。
-2. 编辑 `.env`，设置 `MOCK_MODE=false`，并至少填写 `ASR_API_KEY=`（你的密钥）。
-3. `LLM_API_KEY`、`TTS_API_KEY`、`OCR_API_KEY` 可留空，会自动复用 `ASR_API_KEY`。
-4. 保存后执行第 2 步；首页健康检查应显示 `ASR` / `LLM` / `TTS` / `OCR` 为 Qwen（非 MOCK）。
+2. 保持 `MOCK_MODE=false`，在 `.env` 中至少填写 `ASR_API_KEY=`（你的密钥）。
+3. `LLM_API_KEY`、`TTS_API_KEY` 可留空，会自动复用 `ASR_API_KEY`。
+4. 保存后执行第 2 步；首页健康检查应显示 `ASR` / `LLM` / `TTS` 为 Qwen（非 MOCK）。
 
 > **安全提示：** 切勿将真实 API Key 写入 README、文档或提交到 Git。`.env` 已在 `.gitignore` 中忽略。  
-> 通义 ASR、LLM、TTS、OCR 可共用同一百炼 Key。其他 Whisper 兼容 ASR 见 [pr-qwen-asr.md](docs/pr-qwen-asr.md)。
+> 通义 ASR、LLM、TTS 可共用同一百炼 Key。扫描 PDF/图片如需 OCR，可在 `.env` 追加 `OCR_API_KEY=`（同样可复用 ASR Key）。  
+> 其他 Whisper 兼容 ASR 见 [pr-qwen-asr.md](docs/pr-qwen-asr.md)。
 
 | 现象 | 处理 |
 |------|------|
-| 仍显示 MOCK | 确认 `MOCK_MODE=false`、Key 已填 |
-| ASR/LLM 502 | 检查 Key、余额、URL 为 `dashscope.aliyuncs.com` |
-| 上传 PDF 无文字 | 配置 OCR；扫描件自动 OCR，单文件 ≤10MB |
+| 仍显示 MOCK | 确认 `MOCK_MODE=false`、`ASR_API_KEY` 已填 |
+| ASR/LLM 502 | 检查 Key、余额、`ASR_BASE_URL` / `LLM_BASE_URL` 为 `dashscope.aliyuncs.com` |
+| TTS 无声音 | 确认 `TTS_API_KEY` 或 `ASR_API_KEY` 有效；或暂用浏览器朗读兜底 |
+| 上传 PDF 无文字 | 在 `.env` 增加 `OCR_API_KEY=`（可复用 ASR Key）；扫描件自动 OCR，单文件 ≤10MB |
 
 ### 2. 启动程序
 

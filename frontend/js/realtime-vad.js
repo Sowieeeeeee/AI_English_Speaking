@@ -211,3 +211,182 @@ const RealtimeVAD = (() => {
 
   return { start, stop, setPaused, isRunning };
 })();
+
+/**
+ * Duplex microphone transport. It keeps the input stream alive while the
+ * assistant is speaking and sends mono PCM frames over WebSocket. Browser
+ * echo cancellation remains enabled on the capture track. The server owns
+ * transcript and turn events, while this module only handles media transport
+ * and local endpoint detection.
+ */
+const RealtimeDuplex = (() => {
+  const RMS_THRESHOLD = 0.016;
+  const SILENCE_MS = 700;
+  const MIN_SPEECH_MS = 300;
+  const PROCESSOR_BUFFER_SIZE = 2048;
+
+  let running = false;
+  let stream = null;
+  let context = null;
+  let source = null;
+  let captureNode = null;
+  let muteNode = null;
+  let socket = null;
+  let speechStartedAt = 0;
+  let silenceStartedAt = 0;
+  let speechDetected = false;
+  let onEvent = null;
+  let onPhaseChange = null;
+
+  function isRunning() {
+    return running;
+  }
+
+  function toPcm16(input) {
+    const pcm = new Int16Array(input.length);
+    for (let i = 0; i < input.length; i += 1) {
+      const sample = Math.max(-1, Math.min(1, input[i]));
+      pcm[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+    }
+    return pcm;
+  }
+
+  function resampleTo16k(input, inputRate) {
+    if (inputRate === 16000) return input;
+    const outputLength = Math.max(1, Math.round(input.length * 16000 / inputRate));
+    const output = new Float32Array(outputLength);
+    const ratio = inputRate / 16000;
+    for (let i = 0; i < outputLength; i += 1) {
+      const position = i * ratio;
+      const left = Math.floor(position);
+      const right = Math.min(left + 1, input.length - 1);
+      const weight = position - left;
+      output[i] = input[left] * (1 - weight) + input[right] * weight;
+    }
+    return output;
+  }
+
+  function rms(input) {
+    let sum = 0;
+    for (let i = 0; i < input.length; i += 1) sum += input[i] * input[i];
+    return Math.sqrt(sum / Math.max(1, input.length));
+  }
+
+  function sendCommand(type) {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type }));
+  }
+
+  function handleAudio(input) {
+    if (!running || socket?.readyState !== WebSocket.OPEN) return;
+    const pcm16k = resampleTo16k(input, context.sampleRate);
+    socket.send(toPcm16(pcm16k).buffer);
+
+    const now = performance.now();
+    const speaking = rms(input) > RMS_THRESHOLD;
+    if (speaking) {
+      silenceStartedAt = 0;
+      if (!speechDetected) {
+        speechDetected = true;
+        speechStartedAt = now;
+        sendCommand("speech_started");
+        onPhaseChange?.("listening", "Listening — you can interrupt the assistant");
+      }
+      return;
+    }
+
+    if (!speechDetected) return;
+    if (!silenceStartedAt) silenceStartedAt = now;
+    if (
+      now - silenceStartedAt >= SILENCE_MS &&
+      silenceStartedAt - speechStartedAt >= MIN_SPEECH_MS
+    ) {
+      speechDetected = false;
+      silenceStartedAt = 0;
+      sendCommand("commit");
+      onPhaseChange?.("processing", "Processing your turn…");
+    }
+  }
+
+  async function start(options) {
+    if (running) return;
+    onEvent = options.onEvent;
+    onPhaseChange = options.onPhaseChange;
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const url = `${protocol}//${window.location.host}/api/realtime/${encodeURIComponent(options.sessionId)}`;
+    socket = new WebSocket(url);
+    socket.binaryType = "arraybuffer";
+    socket.onmessage = (event) => {
+      if (typeof event.data !== "string") return;
+      try {
+        onEvent?.(JSON.parse(event.data));
+      } catch (_) {
+        onEvent?.({ event: "error", code: "invalid_server_event" });
+      }
+    };
+    await new Promise((resolve, reject) => {
+      socket.onopen = resolve;
+      socket.onerror = () => reject(new Error("Realtime connection failed."));
+    });
+    socket.onerror = () => onEvent?.({ event: "error", code: "realtime_transport" });
+
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
+      context = new AudioContext();
+      source = context.createMediaStreamSource(stream);
+      muteNode = context.createGain();
+      muteNode.gain.value = 0;
+      if (context.audioWorklet) {
+        await context.audioWorklet.addModule("/js/pcm-worklet.js?v=01");
+        captureNode = new AudioWorkletNode(context, "pcm-capture", {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [1],
+        });
+        captureNode.port.onmessage = (event) => handleAudio(event.data);
+      } else {
+        captureNode = context.createScriptProcessor(PROCESSOR_BUFFER_SIZE, 1, 1);
+        captureNode.onaudioprocess = (event) =>
+          handleAudio(event.inputBuffer.getChannelData(0));
+      }
+      source.connect(captureNode);
+      captureNode.connect(muteNode);
+      muteNode.connect(context.destination);
+      running = true;
+      speechDetected = false;
+      silenceStartedAt = 0;
+      onPhaseChange?.("listening", "Listening — you can interrupt the assistant");
+    } catch (error) {
+      stop();
+      throw error;
+    }
+  }
+
+  function stop() {
+    running = false;
+    speechDetected = false;
+    sendCommand("close");
+    if (socket) socket.close();
+    socket = null;
+    if (captureNode) captureNode.disconnect();
+    if (source) source.disconnect();
+    if (muteNode) muteNode.disconnect();
+    captureNode = null;
+    source = null;
+    muteNode = null;
+    if (context) void context.close();
+    context = null;
+    if (stream) stream.getTracks().forEach((track) => track.stop());
+    stream = null;
+    onEvent = null;
+    onPhaseChange = null;
+  }
+
+  return { start, stop, isRunning };
+})();

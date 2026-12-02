@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from threading import Lock
 from time import perf_counter
-from typing import Iterator
+from typing import Awaitable, Callable, Iterator
 
 from starlette.concurrency import run_in_threadpool
 
@@ -25,6 +25,10 @@ class TurnInProgress(Exception):
 
 
 class ModelStageError(Exception):
+    pass
+
+
+class TurnSuperseded(Exception):
     pass
 
 
@@ -55,7 +59,16 @@ class DialogueTurnService:
             with self._lock:
                 self._in_flight.remove(session_id)
 
-    async def run(self, session_id: str, audio: bytes, mime: str) -> DialogueTurn:
+    async def run(
+        self,
+        session_id: str,
+        audio: bytes,
+        mime: str,
+        *,
+        on_transcription: Callable[[Transcription], Awaitable[None]] | None = None,
+        on_reply: Callable[[Reply], Awaitable[None]] | None = None,
+        is_current: Callable[[], bool] | None = None,
+    ) -> DialogueTurn:
         with self._reserve_turn(session_id):
             record = await run_in_threadpool(self.sessions.require_active, session_id)
             started = perf_counter()
@@ -65,8 +78,14 @@ class DialogueTurnService:
                 logger.exception("ASR failed for session %s", session_id)
                 raise ModelStageError("ASR") from exc
             asr_ms = (perf_counter() - started) * 1000
+            if is_current is not None and not is_current():
+                raise TurnSuperseded(session_id)
+            if on_transcription is not None:
+                await on_transcription(transcript)
 
             await run_in_threadpool(self.sessions.require_active, session_id)
+            if is_current is not None and not is_current():
+                raise TurnSuperseded(session_id)
             history = record.dialogue_history(limit=19)
             history.append({"role": "user", "text": transcript.text})
             started = perf_counter()
@@ -81,8 +100,14 @@ class DialogueTurnService:
                 logger.exception("LLM failed for session %s", session_id)
                 raise ModelStageError("LLM") from exc
             llm_ms = (perf_counter() - started) * 1000
+            if is_current is not None and not is_current():
+                raise TurnSuperseded(session_id)
+            if on_reply is not None:
+                await on_reply(reply)
 
             await run_in_threadpool(self.sessions.require_active, session_id)
+            if is_current is not None and not is_current():
+                raise TurnSuperseded(session_id)
             speech = Speech()
             started = perf_counter()
             if reply.text.strip():
@@ -92,6 +117,8 @@ class DialogueTurnService:
                     logger.exception("TTS failed for session %s", session_id)
             tts_ms = (perf_counter() - started) * 1000
 
+            if is_current is not None and not is_current():
+                raise TurnSuperseded(session_id)
             await run_in_threadpool(
                 self.sessions.commit_turn,
                 session_id,

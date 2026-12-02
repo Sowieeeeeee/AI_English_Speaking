@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 
-from backend.app.api import dialogue, health, scenarios, session, summary
+from backend.app.api import dialogue, health, realtime, scenarios, session, summary
 from backend.app.config import PROJECT_ROOT, get_settings
 from backend.app.core.session_store import session_store
 from backend.app.models.schemas import (
@@ -33,6 +33,7 @@ app.include_router(health.router, prefix="/api")
 app.include_router(scenarios.router, prefix="/api")
 app.include_router(session.router, prefix="/api")
 app.include_router(dialogue.router, prefix="/api")
+app.include_router(realtime.router, prefix="/api")
 app.include_router(summary.router, prefix="/api")
 
 

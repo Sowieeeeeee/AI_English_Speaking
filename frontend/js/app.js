@@ -23,6 +23,8 @@ function createScenarioState() {
     turns: [],
     realtimeActive: false,
     preparingRealtime: false,
+    realtimeReplyText: "",
+    realtimeReplyGeneration: 0,
   };
 }
 
@@ -994,20 +996,80 @@ async function beginRealtimeListening(scenarioId) {
   if (!state?.sessionId || state.ended || !isRealtimeMode(state)) return;
 
   try {
-    await RealtimeVAD.start({
-      onUtterance: (blob) => handleRealtimeUtterance(scenarioId, blob),
-      onPhaseChange: (phase, label) => setRealtimeStatus(scenarioId, phase, label),
+    await RealtimeDuplex.start({
+      sessionId: state.sessionId,
+      onEvent: (event) => handleRealtimeEvent(scenarioId, event),
+      onPhaseChange: (phase, label) => {
+        if (phase === "listening") AssistantTTS.stop();
+        setRealtimeStatus(scenarioId, phase, label);
+      },
     });
     state.realtimeActive = true;
     setRealtimeStatus(
       scenarioId,
       "listening",
-      "AI has opened — respond in English; pause after speaking for the next reply"
+      "AI has opened — speak naturally; interrupt the assistant whenever needed"
     );
     updatePanelControls(scenarioId);
   } catch (e) {
     setRealtimeStatus(scenarioId, "ready", "Microphone unavailable");
     alert(`Could not start realtime mode: ${e.message}`);
+  }
+}
+
+function handleRealtimeEvent(scenarioId, event) {
+  const state = scenarioState[scenarioId];
+  if (!state || state.ended) return;
+
+  if (event.event === "transcription_final") {
+    appendUserBubble(scenarioId, event.text, "", null);
+    pushTurn(state, { role: "user", text: event.text });
+    setRealtimeStatus(scenarioId, "processing", "Generating a reply…");
+    return;
+  }
+
+  if (event.event === "reply_text") {
+    state.realtimeReplyText = event.text || "";
+    state.realtimeReplyGeneration = event.generation || 0;
+    if (state.realtimeReplyText) {
+      appendAssistantBubble(
+        scenarioId,
+        state.sessionMeta?.role_label || "Assistant",
+        state.realtimeReplyText
+      );
+    }
+    return;
+  }
+
+  if (event.event === "reply_audio") {
+    const replyText = state.realtimeReplyText || "";
+    if (replyText) {
+      pushTurn(state, {
+        role: "assistant",
+        text: replyText,
+        assistantAudioBase64: event.audio_base64,
+        assistantAudioMime: event.mime,
+      });
+    }
+    setRealtimeStatus(scenarioId, "speaking", "AI is speaking — interrupt whenever you need");
+    void AssistantTTS.playAndWait(replyText, event.audio_base64, event.mime);
+    return;
+  }
+
+  if (event.event === "interrupted" || event.event === "turn_cancelled") {
+    AssistantTTS.stop();
+    state.realtimeReplyText = "";
+    setRealtimeStatus(scenarioId, "listening", "Listening — continue speaking");
+    return;
+  }
+
+  if (event.event === "turn_complete") {
+    setRealtimeStatus(scenarioId, "listening", "Listening — interrupt the assistant whenever needed");
+    return;
+  }
+
+  if (event.event === "error") {
+    setRealtimeStatus(scenarioId, "listening", `Realtime error: ${event.code || "unknown"}`);
   }
 }
 
@@ -1028,8 +1090,8 @@ async function handleRealtimeUtterance(scenarioId, blob) {
 }
 
 function stopRealtimeListening() {
-  if (RealtimeVAD.isRunning()) {
-    RealtimeVAD.stop();
+  if (RealtimeDuplex.isRunning()) {
+    RealtimeDuplex.stop();
   }
 }
 

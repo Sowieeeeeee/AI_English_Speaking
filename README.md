@@ -26,7 +26,20 @@
 - 测试使用临时会话目录并清空模型密钥，避免测试触碰真实用户数据或云端服务。
 - 当前回归测试结果为 90 passed。测试使用 MOCK 模式，未调用真实模型服务。
 
+### 本阶段已加入的全双工原型
+
 ### 后续工作
+
+- 实时模式新增 WebSocket 端点 `/api/realtime/{session_id}`。
+- 浏览器持续保持麦克风流，启用 `echoCancellation`、`noiseSuppression`、`autoGainControl` 和单声道采集。
+- 通过 AudioContext 持续发送 16 kHz PCM 音频帧，不再等待整句话录制完成后才建立连接。
+- 用户开口时立即停止当前浏览器 TTS 播放，并发送 `speech_started` 事件取消旧话轮。
+- 服务端支持 `speech_started`、`commit`、`cancel`、`close` 命令，以及 `transcription_final`、`reply_text`、`reply_audio`、`turn_complete` 等事件。
+- 旧话轮在 ASR、LLM 或 TTS 阶段返回时会检查 generation，过期结果不会写入会话。
+- 当前原型的 WebSocket 话轮暂时复用现有整段 ASR provider，云端实时 ASR provider 将在后续阶段接入。
+- 当前测试结果为 `93 passed`，其中包含 WebSocket 连接、PCM 提交、取消和无效会话测试。
+
+回声消除依赖浏览器和设备的 WebRTC 音频处理能力。建议先使用耳机和笔记本扬声器分别测试，再根据 `MediaStreamTrack.getSettings()` 检查实际启用状态。持续音频传输和实时 ASR 接通后，才能进一步评估扬声器模式下的打断质量。
 
 #### P1：服务化基础
 

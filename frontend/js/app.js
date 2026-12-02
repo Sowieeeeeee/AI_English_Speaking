@@ -618,18 +618,20 @@ function updatePanelControls(scenarioId) {
   if (!panel || !state) return;
 
   const busy = AssistantTTS.isPlaying() || SessionPlayback.isPlaying();
-  const canInteract = state.started && !state.ended && state.sessionId && !busy;
+  const canInteract = state.started && !state.ended && !state.ending && state.sessionId && !busy;
 
   const recordBtn = panel.querySelector(".btn-record");
   if (recordBtn) recordBtn.disabled = !canInteract || isRecording;
 
   const endBtn = panel.querySelector(".btn-end-scenario");
   const stopBtn = panel.querySelector(".btn-realtime-stop");
+  const canEnd = state.started && !state.ended && !state.ending && state.sessionId;
+  if (endBtn) endBtn.disabled = !canEnd;
   if (isRealtimeMode(state)) {
     if (endBtn) endBtn.classList.add("hidden");
     if (stopBtn) {
       stopBtn.classList.remove("hidden");
-      stopBtn.disabled = !(state.started && !state.ended && state.sessionId);
+      stopBtn.disabled = !canEnd;
       stopBtn.textContent = "Stop conversation";
     }
   } else {
@@ -759,9 +761,6 @@ async function startPractice() {
     state.turns = [];
     state.realtimeActive = false;
     state.preparingRealtime = false;
-
-    // Start auto-save timer
-    startAutoSave(session.session_id);
 
     const log = getChatLog(scenarioId);
     if (log) log.innerHTML = "";
@@ -913,7 +912,9 @@ async function startRecord(scenarioId, btn) {
 async function processDialogueTurn(scenarioId, blob, options = {}) {
   const state = scenarioState[scenarioId];
   const { showBubbles = true, onStatus } = options;
-  const result = await API.sendDialogue(state.sessionId, blob);
+  const sessionId = state.sessionId;
+  const result = await API.sendDialogue(sessionId, blob);
+  if (state.sessionId !== sessionId || state.ending || state.ended) return;
 
   pushTurn(state, {
     role: "user",
@@ -1267,26 +1268,6 @@ function copyToClipboard(text) {
 
 // ── Auto-save timer ──────────────────────────────────────
 
-let autoSaveTimer = null;
-let autoSaveSessionId = null;
-
-function startAutoSave(sessionId) {
-  stopAutoSave();
-  autoSaveSessionId = sessionId;
-  autoSaveTimer = setInterval(() => {
-    if (autoSaveSessionId) {
-      API.autoSave(autoSaveSessionId).catch(() => {});
-    }
-  }, 30000);
-}
-
-function stopAutoSave() {
-  if (autoSaveTimer) {
-    clearInterval(autoSaveTimer);
-    autoSaveTimer = null;
-  }
-  autoSaveSessionId = null;
-}
 
 // ── Transcript rendering with replay/copy buttons ────────
 
@@ -1337,7 +1318,10 @@ function renderTranscript(transcript, roleLabel) {
 
 async function endPractice(scenarioId) {
   const state = scenarioState[scenarioId];
-  if (!state?.sessionId || state.ended) return;
+  if (!state?.sessionId || state.ended || state.ending) return;
+  const sessionId = state.sessionId;
+  state.ending = true;
+  updatePanelControls(scenarioId);
 
   if (state.realtimeActive) {
     stopRealtimeListening();
@@ -1346,8 +1330,8 @@ async function endPractice(scenarioId) {
 
   stopActivePlayback();
   try {
-    const sessionId = state.sessionId;
     await API.endSession(sessionId);
+    if (state.sessionId !== sessionId) return;
     state.ended = true;
     updatePanelControls(scenarioId);
 
@@ -1409,7 +1393,12 @@ async function endPractice(scenarioId) {
       document.getElementById("btn-start").disabled = false;
     }
   } catch (e) {
-    alert(`Could not end session: ${e.message}`);
+    if (state.sessionId === sessionId) alert(`Could not end session: ${e.message}`);
+  } finally {
+    if (state.sessionId === sessionId) {
+      state.ending = false;
+      updatePanelControls(scenarioId);
+    }
   }
 }
 
@@ -1570,6 +1559,19 @@ async function loadHistory() {
         if (!confirm("Delete this session? This cannot be undone.")) return;
         try {
           await API.deleteSession(sid);
+          for (const [scenarioId, state] of Object.entries(scenarioState)) {
+            if (state.sessionId !== sid) continue;
+            if (state.realtimeActive) stopRealtimeListening();
+            revokePlaybackUrls(scenarioId);
+            state.sessionId = null;
+            state.sessionMeta = null;
+            state.started = false;
+            state.ended = false;
+            state.ending = false;
+            state.realtimeActive = false;
+            state.turns = [];
+            if (selectedScenarioId === scenarioId) switchScenarioPanel(scenarioId);
+          }
           loadHistory();
         } catch (err) {
           alert(`Failed to delete: ${err.message}`);

@@ -2,7 +2,7 @@ import io
 
 from fastapi.testclient import TestClient
 
-from backend.app.core.session_store import session_store, SESSIONS_DIR
+from backend.app.core.session_store import session_store
 from backend.app.main import app
 from backend.app.services import scoring
 from tests.helpers import post_start_session
@@ -62,7 +62,7 @@ def test_session_end_triggers_persistence():
     assert res.status_code == 200
     assert res.json()["status"] == "ended"
 
-    saved_path = SESSIONS_DIR / f"{sid}.json"
+    saved_path = session_store.directory / f"{sid}.json"
     assert saved_path.is_file(), f"Expected saved session at {saved_path}"
 
     import json

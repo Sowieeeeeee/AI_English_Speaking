@@ -1,19 +1,14 @@
 from contextlib import asynccontextmanager
-from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.api import dialogue, health, scenarios, session, summary
 from backend.app.config import PROJECT_ROOT, get_settings
-from backend.app.core.scenario_catalog import get_scenario
 from backend.app.core.session_store import session_store
 from backend.app.models.schemas import (
-    ScoreDetail,
     SessionListItem,
     SessionSummaryResponse,
-    TranscriptTurn,
-    TurnScore,
 )
 
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
@@ -52,82 +47,13 @@ def list_sessions(active: bool = False):
 @app.get("/api/sessions/{session_id}", response_model=SessionSummaryResponse)
 def get_saved_session(session_id: str):
     """Retrieve a saved session with transcript and scores."""
-    from fastapi import HTTPException
-
-    record = session_store.get_or_load(session_id)
-    if record is None:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    scenario = get_scenario(record.scenario_id)
-    scenario_name = scenario.name if scenario else record.scenario_id
-
-    if record.scene_context and record.scene_context.get("role_label"):
-        role_label = str(record.scene_context["role_label"])
-    elif scenario:
-        role_label = scenario.role_label
-    else:
-        role_label = "Assistant"
-
-    turns = [
-        TranscriptTurn(
-            role=item["role"],
-            text=item["text"],
-            at=item.get("at", ""),
-            kind=item.get("kind"),
-        )
-        for item in record.messages
-        if item.get("role") in ("user", "assistant")
-    ]
-
-    scoring_data = None
-    if record.scoring:
-        try:
-            scoring_data = TurnScore(
-                scored_at=record.scoring.get("scored_at", ""),
-                mock=record.scoring.get("mock", True),
-                turns=[
-                    ScoreDetail(
-                        turn_index=t.get("turn_index", i),
-                        grammar=t.get("grammar", 0),
-                        fluency=t.get("fluency", 0),
-                        relevance=t.get("relevance", 0),
-                        vocabulary=t.get("vocabulary", 0),
-                        overall=t.get("overall", 0),
-                        feedback=t.get("feedback", ""),
-                        correction=t.get("correction", ""),
-                        has_chinese=t.get("has_chinese", False),
-                    )
-                    for i, t in enumerate(record.scoring.get("turns", []))
-                ],
-                summary_audio_text=record.scoring.get("summary_audio_text", ""),
-                keywords=record.scoring.get("keywords", []),
-            )
-        except Exception:
-            scoring_data = None
-
-    context_filename = ""
-    if record.context_material:
-        context_filename = record.context_material.get("filename", "")
-
-    return SessionSummaryResponse(
-        session_id=session_id,
-        scenario_id=record.scenario_id,
-        scenario_name=scenario_name,
-        role_label=role_label,
-        mode=record.mode,  # type: ignore[arg-type]
-        turns=turns,
-        scoring=scoring_data,
-        context_loaded=bool(record.context_material),
-        context_filename=context_filename,
-    )
+    return summary.get_session_summary(session_id)
 
 
 @app.delete("/api/sessions/{session_id}")
 def delete_session(session_id: str):
     """Delete a saved session from disk."""
-    from fastapi import HTTPException
-
-    if not session_store.delete_from_disk(session_id):
+    if not session_store.delete(session_id):
         raise HTTPException(status_code=404, detail="Session not found on disk")
     return {"session_id": session_id, "deleted": True}
 

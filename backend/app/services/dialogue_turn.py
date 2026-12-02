@@ -1,0 +1,115 @@
+import logging
+from contextlib import contextmanager
+from dataclasses import dataclass
+from threading import Lock
+from time import perf_counter
+from typing import Iterator
+
+from starlette.concurrency import run_in_threadpool
+
+from backend.app.core.scenario_catalog import get_scenario
+from backend.app.core.session_store import SessionStore, session_store
+from backend.app.services.dialogue_models import (
+    ConfiguredDialogueModels,
+    DialogueModels,
+    Reply,
+    Speech,
+    Transcription,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class TurnInProgress(Exception):
+    pass
+
+
+class ModelStageError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class DialogueTurn:
+    transcription: Transcription
+    reply: Reply
+    speech: Speech
+    role_label: str
+
+
+class DialogueTurnService:
+    def __init__(self, sessions: SessionStore, models: DialogueModels) -> None:
+        self.sessions = sessions
+        self.models = models
+        self._lock = Lock()
+        self._in_flight: set[str] = set()
+
+    @contextmanager
+    def _reserve_turn(self, session_id: str) -> Iterator[None]:
+        with self._lock:
+            if session_id in self._in_flight:
+                raise TurnInProgress(session_id)
+            self._in_flight.add(session_id)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._in_flight.remove(session_id)
+
+    async def run(self, session_id: str, audio: bytes, mime: str) -> DialogueTurn:
+        with self._reserve_turn(session_id):
+            record = await run_in_threadpool(self.sessions.require_active, session_id)
+            started = perf_counter()
+            try:
+                transcript = await self.models.transcribe(audio, mime, scenario_id=record.scenario_id)
+            except Exception as exc:
+                logger.exception("ASR failed for session %s", session_id)
+                raise ModelStageError("ASR") from exc
+            asr_ms = (perf_counter() - started) * 1000
+
+            await run_in_threadpool(self.sessions.require_active, session_id)
+            history = record.dialogue_history(limit=19)
+            history.append({"role": "user", "text": transcript.text})
+            started = perf_counter()
+            try:
+                reply = await self.models.reply(
+                    record.scenario_id,
+                    history,
+                    scene_context=record.scene_context,
+                    context_material=record.context_material,
+                )
+            except Exception as exc:
+                logger.exception("LLM failed for session %s", session_id)
+                raise ModelStageError("LLM") from exc
+            llm_ms = (perf_counter() - started) * 1000
+
+            await run_in_threadpool(self.sessions.require_active, session_id)
+            speech = Speech()
+            started = perf_counter()
+            if reply.text.strip():
+                try:
+                    speech = await self.models.synthesize(reply.text)
+                except Exception:
+                    logger.exception("TTS failed for session %s", session_id)
+            tts_ms = (perf_counter() - started) * 1000
+
+            await run_in_threadpool(
+                self.sessions.commit_turn,
+                session_id,
+                transcript.text,
+                reply.text,
+                mock_asr=transcript.mock,
+                asr_engine=transcript.engine,
+                mock_llm=reply.mock,
+            )
+            logger.info(
+                "Dialogue turn %s: ASR %.0fms, LLM %.0fms, TTS %.0fms",
+                session_id, asr_ms, llm_ms, tts_ms,
+            )
+            scenario = get_scenario(record.scenario_id)
+            role_label = (record.scene_context or {}).get("role_label") or (
+                scenario.role_label if scenario else "Assistant"
+            )
+            return DialogueTurn(transcript, reply, speech, str(role_label))
+
+
+dialogue_turns = DialogueTurnService(session_store, ConfiguredDialogueModels())

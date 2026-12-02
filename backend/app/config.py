@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     # auto | qwen | whisper — auto picks qwen when base_url contains dashscope
     asr_provider: str = "auto"
     asr_model: str = "qwen3-asr-flash"
+    whisper_model: str = "whisper-1"
 
     tts_enabled: bool = True
     tts_api_key: str = ""

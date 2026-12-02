@@ -64,11 +64,11 @@ async def transcribe(
     """
     settings = get_settings()
 
-    if settings.mock_mode or not settings.asr_api_key:
+    provider = _resolve_provider()
+    if settings.mock_mode or provider == "mock" or not settings.asr_api_key.strip():
         text = MOCK_BY_SCENARIO.get(scenario_id or "", MOCK_DEFAULT)
         return text, True, "mock"
 
-    provider = _resolve_provider()
     if provider == "qwen":
         text = await _transcribe_qwen_asr(audio_bytes, content_type, settings.asr_api_key)
         return text, False, "qwen"
@@ -157,7 +157,7 @@ async def _transcribe_openai_whisper(
         filename = "audio.m4a"
 
     files = {"file": (filename, io.BytesIO(audio_bytes), content_type)}
-    data = {"model": "whisper-1", "language": "en"}
+    data = {"model": settings.whisper_model.strip() or "whisper-1", "language": "en"}
 
     async with httpx.AsyncClient(timeout=60.0) as client:
         response = await client.post(

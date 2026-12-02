@@ -15,7 +15,7 @@ router = APIRouter(prefix="/session", tags=["summary"])
 @router.get("/{session_id}/summary", response_model=SessionSummaryResponse)
 def get_session_summary(session_id: str) -> SessionSummaryResponse:
     """Return full session transcript with scoring (if available)."""
-    record = session_store.get_or_load(session_id)
+    record = session_store.get(session_id)
     if record is None:
         raise HTTPException(status_code=404, detail="Session not found")
 
@@ -36,8 +36,7 @@ def get_session_summary(session_id: str) -> SessionSummaryResponse:
             at=item.get("at", ""),
             kind=item.get("kind"),
         )
-        for item in record.messages
-        if item.get("role") in ("user", "assistant")
+        for item in record.transcript()
     ]
 
     scoring_data = None

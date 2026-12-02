@@ -3,11 +3,12 @@ import logging
 from dataclasses import dataclass
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from backend.app.core.scenario_catalog import get_scenario
 from backend.app.core.scenario_variants import pick_variant
-from backend.app.core.session_store import VALID_MODES, session_store
+from backend.app.core.session_store import VALID_MODES, SessionNotFound, session_store
 from backend.app.models.schemas import (
     SessionEndRequest,
     SessionStartRequest,
@@ -123,7 +124,6 @@ async def start_session(request: Request) -> SessionStartResponse:
         raise HTTPException(status_code=404, detail=f"Unknown scenario: {payload.scenario_id}")
 
     session_mode = payload.mode if payload.mode in VALID_MODES else "turn"
-    record = session_store.create(scenario_id=scenario.id, mode=session_mode)
 
     context_material: dict | None = None
     if payload.context_file is not None and payload.context_file.filename:
@@ -131,8 +131,8 @@ async def start_session(request: Request) -> SessionStartResponse:
             scenario.id,
             payload.context_file,
         )
-        session_store.set_context_material(record.session_id, context_material)
 
+    scene_context: dict | None = None
     variant_id = ""
     variant_label = ""
     variant_label_zh = ""
@@ -166,7 +166,6 @@ async def start_session(request: Request) -> SessionStartResponse:
             context_material,
         )
         scene_context["scene_description"] = scene_description
-        session_store.set_scene_context(record.session_id, scene_context)
         opening_reply = scene_context["opening_reply"]
         variant_id = scene_context["variant_id"]
         variant_label = scene_context["variant_label_en"]
@@ -198,7 +197,6 @@ async def start_session(request: Request) -> SessionStartResponse:
                 context_material,
             )
             scene_context["scene_description"] = scene_description
-            session_store.set_scene_context(record.session_id, scene_context)
             opening_reply = scene_context["opening_reply"]
             variant_id = scene_context["variant_id"]
             variant_label = scene_context["variant_label_en"]
@@ -209,13 +207,14 @@ async def start_session(request: Request) -> SessionStartResponse:
                     opening_reply
                 )
 
-    session_store.append_message(
-        record.session_id,
-        role="assistant",
-        text=opening_reply,
-        scenario_id=scenario.id,
-        kind="opening",
-        variant_id=variant_id or None,
+    record = await run_in_threadpool(
+        session_store.create,
+        scenario.id,
+        session_mode,
+        opening_reply=opening_reply,
+        variant_id=variant_id,
+        scene_context=scene_context,
+        context_material=context_material,
     )
 
     return SessionStartResponse(
@@ -265,7 +264,7 @@ def get_session_transcript(session_id: str) -> TranscriptResponse:
             at=item.get("at", ""),
             kind=item.get("kind"),
         )
-        for item in session_store.get_transcript(session_id)
+        for item in record.transcript()
     ]
 
     return TranscriptResponse(
@@ -281,24 +280,18 @@ def get_session_transcript(session_id: str) -> TranscriptResponse:
 @router.post("/end")
 async def end_session(body: SessionEndRequest) -> dict:
     session_id = body.session_id
-    record = session_store.get(session_id)
-    if record is None:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    if not session_store.end(session_id):
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    transcript = session_store.get_transcript(session_id)
     try:
-        scoring_result = await scoring.score_session(transcript, record.scenario_id)
-    except Exception as exc:
-        logger.warning("Scoring failed for %s: %s", session_id, exc)
-        scoring_result = None
-
-    try:
-        session_store.save_to_disk(session_id, scoring=scoring_result)
-    except Exception as exc:
-        logger.warning("Failed to persist session %s: %s", session_id, exc)
+        record = await run_in_threadpool(session_store.end, session_id)
+        scoring_result = record.scoring
+        if scoring_result is None:
+            try:
+                scoring_result = await scoring.score_session(record.transcript(), record.scenario_id)
+            except Exception:
+                logger.exception("Scoring failed for %s", session_id)
+            if scoring_result is not None:
+                await run_in_threadpool(session_store.save_scoring, session_id, scoring_result)
+    except SessionNotFound as exc:
+        raise HTTPException(status_code=404, detail="Session not found") from exc
 
     return {
         "session_id": session_id,
@@ -309,8 +302,8 @@ async def end_session(body: SessionEndRequest) -> dict:
 
 @router.post("/{session_id}/autosave")
 def autosave_session(session_id: str) -> dict:
-    """Save current session state to disk without ending or scoring."""
-    if not session_store.auto_save(session_id):
+    """Compatibility endpoint. All session changes are already persisted."""
+    if session_store.get(session_id) is None:
         raise HTTPException(status_code=404, detail="Session not found")
     return {"session_id": session_id, "saved": True}
 
@@ -318,10 +311,8 @@ def autosave_session(session_id: str) -> dict:
 @router.post("/{session_id}/resume")
 def resume_session(session_id: str) -> SessionStartResponse:
     """Resume an interrupted session."""
-    from backend.app.core.scenario_catalog import get_scenario
-
-    record = session_store.adopt_session(session_id)
-    if record is None:
+    record = session_store.get(session_id)
+    if record is None or record.ended_at is not None:
         raise HTTPException(status_code=404, detail="Session not found or already ended")
 
     scenario = get_scenario(record.scenario_id)
@@ -335,6 +326,7 @@ def resume_session(session_id: str) -> SessionStartResponse:
             opening_reply = msg.get("text", "")
             break
 
+    scene_context = record.scene_context or {}
     return SessionStartResponse(
         session_id=session_id,
         scenario_id=record.scenario_id,
@@ -343,12 +335,12 @@ def resume_session(session_id: str) -> SessionStartResponse:
         theme=scenario.theme,
         mode=record.mode,  # type: ignore[arg-type]
         opening_reply=opening_reply,
-        practice_hint=scenario.practice_hint,
-        variant_id="",
-        variant_label="",
-        variant_label_zh="",
-        scene_hint="",
-        scene_description="",
+        practice_hint=scene_context.get("practice_hint") or scenario.practice_hint,
+        variant_id=scene_context.get("variant_id") or "",
+        variant_label=scene_context.get("variant_label_en") or "",
+        variant_label_zh=scene_context.get("variant_label_zh") or "",
+        scene_hint=scene_context.get("scene_hint") or scene_context.get("scene_hint_zh") or "",
+        scene_description=scene_context.get("scene_description") or scene_context.get("scene_description_zh") or "",
         mock_opening=True,
         opening_audio_base64="",
         opening_audio_mime="audio/mpeg",

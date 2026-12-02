@@ -1,15 +1,20 @@
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.config import get_settings
+from backend.app.core.session_store import session_store
 from backend.app.main import app
 
 
 @pytest.fixture(autouse=True)
-def _force_mock_asr_for_tests(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Tests must not call real cloud ASR."""
+def _isolate_test_sessions_and_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Keep tests away from saved user sessions and cloud credentials."""
+    monkeypatch.setattr(session_store, "directory", tmp_path / "sessions")
     monkeypatch.setenv("MOCK_MODE", "true")
-    monkeypatch.setenv("ASR_API_KEY", "")
+    for key in ("ASR_API_KEY", "LLM_API_KEY", "TTS_API_KEY", "OCR_API_KEY"):
+        monkeypatch.setenv(key, "")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

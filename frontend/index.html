@@ -34,6 +34,21 @@
               <span>Continuous conversation; AI replies after you pause; view transcript when you stop.</span>
             </div>
           </label>
+          <div class="microphone-picker" id="microphone-picker">
+            <div class="microphone-picker-header">
+              <label for="microphone-select"><strong>Microphone input</strong></label>
+              <div class="microphone-picker-actions">
+                <button type="button" id="btn-test-microphone" class="btn small">Test</button>
+                <button type="button" id="btn-refresh-microphones" class="btn small">Refresh</button>
+              </div>
+            </div>
+            <select id="microphone-select" disabled>
+              <option value="">Detecting microphones…</option>
+            </select>
+            <p id="microphone-status" class="hint">
+              Choose a headset microphone before starting. Allow microphone permission when the practice begins.
+            </p>
+          </div>
         </div>
         <div id="section-custom" class="custom-scenario hidden">
           <h3>3. Describe your custom scenario</h3>
@@ -129,11 +144,12 @@
     </footer>
 
     <script src="/js/api.js?v=06"></script>
-    <script src="/js/audio.js?v=06"></script>
+    <script src="/js/microphone.js?v=01"></script>
+    <script src="/js/audio.js?v=07"></script>
     <script src="/js/audio-unlock.js?v=06"></script>
     <script src="/js/tts.js?v=06"></script>
-    <script src="/js/realtime-vad.js?v=08"></script>
+    <script src="/js/realtime-vad.js?v=09"></script>
     <script src="/js/session-playback.js?v=06"></script>
-    <script src="/js/app.js?v=10"></script>
+    <script src="/js/app.js?v=11"></script>
   </body>
 </html>

@@ -27,6 +27,8 @@ const RealtimeVAD = (() => {
 
   let onUtterance = null;
   let onPhaseChange = null;
+  let onDeviceInfo = null;
+  let onDeviceLost = null;
 
   function isRunning() {
     return running;
@@ -136,17 +138,22 @@ const RealtimeVAD = (() => {
     if (running) return;
     onUtterance = callbacks.onUtterance;
     onPhaseChange = callbacks.onPhaseChange;
+    onDeviceInfo = callbacks.onDeviceInfo;
+    onDeviceLost = callbacks.onDeviceLost;
 
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("This browser does not support the microphone.");
     }
 
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
+    const capture = await MicrophoneDevices.requestStream();
+    stream = capture.stream;
+    onDeviceInfo?.(MicrophoneDevices.describeStream(stream), {
+      usedFallback: capture.usedFallback,
+    });
+    stream.getAudioTracks().forEach((track) => {
+      track.addEventListener("ended", () => {
+        if (running) onDeviceLost?.();
+      });
     });
 
     audioContext = new AudioContext();
@@ -207,6 +214,8 @@ const RealtimeVAD = (() => {
 
     onUtterance = null;
     onPhaseChange = null;
+    onDeviceInfo = null;
+    onDeviceLost = null;
   }
 
   return { start, stop, setPaused, isRunning };
@@ -237,6 +246,8 @@ const RealtimeDuplex = (() => {
   let speechDetected = false;
   let onEvent = null;
   let onPhaseChange = null;
+  let onDeviceInfo = null;
+  let onDeviceLost = null;
 
   function isRunning() {
     return running;
@@ -311,6 +322,8 @@ const RealtimeDuplex = (() => {
     if (running) return;
     onEvent = options.onEvent;
     onPhaseChange = options.onPhaseChange;
+    onDeviceInfo = options.onDeviceInfo;
+    onDeviceLost = options.onDeviceLost;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${protocol}//${window.location.host}/api/realtime/${encodeURIComponent(options.sessionId)}`;
     socket = new WebSocket(url);
@@ -330,13 +343,15 @@ const RealtimeDuplex = (() => {
     socket.onerror = () => onEvent?.({ event: "error", code: "realtime_transport" });
 
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1,
-        },
+      const capture = await MicrophoneDevices.requestStream();
+      stream = capture.stream;
+      onDeviceInfo?.(MicrophoneDevices.describeStream(stream), {
+        usedFallback: capture.usedFallback,
+      });
+      stream.getAudioTracks().forEach((track) => {
+        track.addEventListener("ended", () => {
+          if (running) onDeviceLost?.();
+        });
       });
       context = new AudioContext();
       source = context.createMediaStreamSource(stream);
@@ -386,6 +401,8 @@ const RealtimeDuplex = (() => {
     stream = null;
     onEvent = null;
     onPhaseChange = null;
+    onDeviceInfo = null;
+    onDeviceLost = null;
   }
 
   return { start, stop, isRunning };

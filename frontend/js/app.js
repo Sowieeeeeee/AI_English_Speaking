@@ -28,6 +28,148 @@ function createScenarioState() {
   };
 }
 
+function setMicrophoneStatus(text, tone = "") {
+  const status = document.getElementById("microphone-status");
+  if (!status) return;
+  status.className = "hint";
+  if (tone) status.classList.add(tone);
+  status.textContent = text;
+}
+
+function formatMicrophoneInfo(info) {
+  if (!info) return "Microphone details unavailable";
+
+  const parts = [info.label || "Selected microphone"];
+  if (info.sampleRate) parts.push(`${Math.round(info.sampleRate / 1000)} kHz`);
+  if (info.channelCount) parts.push(`${info.channelCount} channel`);
+  if (typeof info.echoCancellation === "boolean") {
+    parts.push(`AEC ${info.echoCancellation ? "on" : "off"}`);
+  }
+  if (typeof info.noiseSuppression === "boolean") {
+    parts.push(`noise suppression ${info.noiseSuppression ? "on" : "off"}`);
+  }
+  if (typeof info.autoGainControl === "boolean") {
+    parts.push(`AGC ${info.autoGainControl ? "on" : "off"}`);
+  }
+  return parts.join(" · ");
+}
+
+function updateMicrophoneInfo(info, { usedFallback = false } = {}) {
+  const details = formatMicrophoneInfo(info);
+  if (usedFallback) {
+    setMicrophoneStatus(
+      `Selected microphone was unavailable. Using system default · ${details}`,
+      "warning"
+    );
+    return;
+  }
+  setMicrophoneStatus(`Using ${details}`);
+}
+
+function renderMicrophoneOptions(devices) {
+  const select = document.getElementById("microphone-select");
+  if (!select) return;
+
+  const selectedDeviceId = MicrophoneDevices.getSelectedDeviceId();
+  select.innerHTML = "";
+
+  const defaultOption = document.createElement("option");
+  defaultOption.value = "";
+  defaultOption.textContent = "System default microphone";
+  select.appendChild(defaultOption);
+
+  devices
+    .filter((device) => device.deviceId !== "default")
+    .forEach((device, index) => {
+      const option = document.createElement("option");
+      option.value = device.deviceId;
+      option.textContent = MicrophoneDevices.labelForDevice(device, index);
+      select.appendChild(option);
+    });
+
+  const hasSelectedDevice =
+    selectedDeviceId && devices.some((device) => device.deviceId === selectedDeviceId);
+  if (hasSelectedDevice) {
+    select.value = selectedDeviceId;
+  } else {
+    if (selectedDeviceId && devices.length) {
+      MicrophoneDevices.setSelectedDeviceId("");
+    }
+    select.value = "";
+  }
+
+  select.disabled = !MicrophoneDevices.isSupported();
+  if (!devices.length) {
+    setMicrophoneStatus(
+      "No microphone list is available yet. Allow microphone permission when the practice begins.",
+      "warning"
+    );
+  } else if (!MicrophoneDevices.getSelectedDeviceId()) {
+    setMicrophoneStatus("System default microphone selected. A headset mic can be chosen here.");
+  }
+}
+
+function updateMicrophonePickerState() {
+  const select = document.getElementById("microphone-select");
+  const refresh = document.getElementById("btn-refresh-microphones");
+  const test = document.getElementById("btn-test-microphone");
+  if (!select || !refresh || !test) return;
+  const active = Object.values(scenarioState).some(
+    (state) => state.started && !state.ended
+  );
+  select.disabled = active || !MicrophoneDevices.isSupported();
+  refresh.disabled = active || !MicrophoneDevices.isSupported();
+  test.disabled = active || !MicrophoneDevices.isSupported();
+}
+
+function setupMicrophonePicker() {
+  const select = document.getElementById("microphone-select");
+  const refresh = document.getElementById("btn-refresh-microphones");
+  const test = document.getElementById("btn-test-microphone");
+  if (!select || !refresh || !test) return;
+
+  select.addEventListener("change", () => {
+    MicrophoneDevices.setSelectedDeviceId(select.value);
+    const selected = select.options[select.selectedIndex]?.textContent || "System default microphone";
+    setMicrophoneStatus(`${selected} selected. Start a practice to test it.`);
+  });
+
+  refresh.addEventListener("click", async () => {
+    refresh.disabled = true;
+    setMicrophoneStatus("Refreshing microphone list…");
+    try {
+      await MicrophoneDevices.enumerate();
+      setMicrophoneStatus("Microphone list refreshed. Select the headset mic before starting.");
+    } catch (error) {
+      setMicrophoneStatus(`Could not list microphones: ${error.message}`, "error");
+    } finally {
+      updateMicrophonePickerState();
+    }
+  });
+
+  test.addEventListener("click", async () => {
+    test.disabled = true;
+    setMicrophoneStatus("Requesting microphone permission…");
+    let stream = null;
+    try {
+      const capture = await MicrophoneDevices.requestStream();
+      stream = capture.stream;
+      updateMicrophoneInfo(MicrophoneDevices.describeStream(stream), capture);
+    } catch (error) {
+      setMicrophoneStatus(`Could not access microphone: ${error.message}`, "error");
+    } finally {
+      stream?.getTracks().forEach((track) => track.stop());
+      updateMicrophonePickerState();
+    }
+  });
+
+  MicrophoneDevices.startDiscovery(renderMicrophoneOptions).catch((error) => {
+    setMicrophoneStatus(`Could not list microphones: ${error.message}`, "error");
+    updateMicrophonePickerState();
+  });
+  updateMicrophonePickerState();
+}
+
 function getSelectedMode() {
   return document.querySelector('input[name="practice-mode"]:checked')?.value || "turn";
 }
@@ -649,6 +791,7 @@ function updatePanelControls(scenarioId) {
   }
 
   applyPanelMode(scenarioId);
+  updateMicrophonePickerState();
 }
 
 function switchScenarioPanel(scenarioId) {
@@ -900,7 +1043,9 @@ async function startRecord(scenarioId, btn) {
     switchScenarioPanel(scenarioId);
   }
   try {
-    await AudioRecorder.start();
+    await AudioRecorder.start({
+      onDeviceInfo: (info, details) => updateMicrophoneInfo(info, details),
+    });
     isRecording = true;
     recordingScenarioId = scenarioId;
     btn.classList.add("recording");
@@ -999,6 +1144,24 @@ async function beginRealtimeListening(scenarioId) {
     await RealtimeDuplex.start({
       sessionId: state.sessionId,
       onEvent: (event) => handleRealtimeEvent(scenarioId, event),
+      onDeviceInfo: (info, details) => updateMicrophoneInfo(info, details),
+      onDeviceLost: () => {
+        setRealtimeStatus(scenarioId, "ready", "Headset microphone disconnected");
+        setMicrophoneStatus(
+          "The selected microphone was disconnected. Reconnecting with the system default…",
+          "warning"
+        );
+        stopRealtimeListening();
+        state.realtimeActive = false;
+        updatePanelControls(scenarioId);
+        if (state.started && !state.ended) {
+          window.setTimeout(() => {
+            if (state.started && !state.ended && !state.realtimeActive) {
+              void beginRealtimeListening(scenarioId);
+            }
+          }, 0);
+        }
+      },
       onPhaseChange: (phase, label) => {
         if (phase === "listening") AssistantTTS.stop();
         setRealtimeStatus(scenarioId, phase, label);
@@ -1503,6 +1666,8 @@ AssistantTTS.setOnStateChange(() => {
     updatePanelControls(selectedScenarioId);
   }
 });
+
+setupMicrophonePicker();
 
 const customDescInput = document.getElementById("custom-scene-description");
 if (customDescInput) {

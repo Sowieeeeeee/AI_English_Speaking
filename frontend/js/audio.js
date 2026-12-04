@@ -9,11 +9,12 @@ const AudioRecorder = {
     return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   },
 
-  async start() {
+  async start(options = {}) {
     if (!this.isSupported()) {
       throw new Error("This browser does not support microphone recording.");
     }
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const { stream, usedFallback } = await MicrophoneDevices.requestStream();
+    options.onDeviceInfo?.(MicrophoneDevices.describeStream(stream), { usedFallback });
     this._chunks = [];
     this._mediaRecorder = new MediaRecorder(stream);
     this._mediaRecorder.ondataavailable = (e) => {

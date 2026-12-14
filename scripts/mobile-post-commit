@@ -1,0 +1,30 @@
+#!/bin/sh
+# Installed as a local post-commit hook only for the approved mobile branch.
+set -eu
+ref=refs/heads/codex/mobile-speaking-coach
+[ "$(git symbolic-ref -q HEAD || true)" = "$ref" ] || exit 0
+target=https://github.com/Sowieeeeeee/AI_English_Speaking.git
+[ "$(git remote get-url --push --all origin)" = "$target" ] &&
+[ "$(git remote get-url --all origin)" = "$target" ] || {
+  echo "Mobile sync stopped: origin changed. Commit is local." >&2
+  exit 1
+}
+export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=Never
+sha=$(git rev-parse HEAD)
+upstream=refs/remotes/origin/codex/mobile-speaking-coach
+git merge-base --is-ancestor "$upstream" "$sha" || {
+  echo "Mobile sync stopped: check branch history before pushing." >&2
+  exit 1
+}
+files=$(git log --format= --name-only "$upstream..$sha")
+if printf '%s\n' "$files" | grep -Eiq '(^|/)(\.env(\..*)?|sessions|uploads|\.g1-pilot)(/|$)|\.(pem|p12|key|jks|keystore|wav|mp3|webm|pcm|sqlite3?|db)$'; then
+  echo "Mobile sync stopped: inspect sensitive paths in outgoing commits." >&2
+  exit 1
+fi
+git push --no-follow-tags origin "$sha:$ref" || echo "Push failed. Checking remote before any retry." >&2
+remote=$(git ls-remote --exit-code origin "$ref" | cut -f1)
+if [ "$remote" != "$sha" ]; then
+  echo "Mobile sync not verified. Local commit $sha retained." >&2
+  exit 1
+fi
+echo "Mobile sync verified: $sha"

@@ -1,4 +1,4 @@
-"""G1 preflight by default. The only live dispatch is the first A billing probe."""
+"""G1 preflight by default. Submit at most one explicitly selected A case."""
 
 import argparse
 import base64
@@ -80,8 +80,8 @@ def first_turn(case, models, player):
     from backend.app.services.dialogue_turn import DialogueTurnService
 
     commit = baseline_commit_ms(case)
-    if case.number != 1 or case.kind != "normal" or commit != case.end_ms + 700:
-        raise ValueError("unexpected first case")
+    if case.number not in range(1, 7) or case.kind not in {"normal", "pause"} or commit != case.end_ms + 700:
+        raise ValueError("case requires a different playback observation")
     with tempfile.TemporaryDirectory(prefix="g1-anonymous-") as scratch:
         store = SessionStore(Path(scratch))
         record = store.create("interview", "realtime", opening_reply="")
@@ -115,7 +115,8 @@ def first_turn(case, models, player):
                 raise TimeoutError
             played = player(pcm)
             row = Trial(
-                route="A", source="player_estimate", sample=1, kind="normal", status="ok",
+                route="A", source="player_estimate", sample=case.number, kind=case.kind, status="ok",
+                premature=False if case.kind == "pause" else None,
                 end_ms=case.end_ms, commit_ms=(sent - origin) * 1000,
                 rx_ms=(received - origin) * 1000, play_ms=(played - origin) * 1000,
                 **event["timings_ms"],
@@ -124,41 +125,58 @@ def first_turn(case, models, player):
                     "local_open_ms": (origin - opened) * 1000, "usage": models.usage}
 
 
-def run(live=None, *, rates_verified=False):
+def run(live=None, *, rates_verified=False, sample_number=1):
     if live not in (None, APPROVAL):
         raise ValueError("unknown approval")
+    if type(sample_number) is not int or sample_number not in range(1, 7):
+        raise ValueError("unsupported pilot case")
     if not active():
         return {"approval": APPROVAL, "blockers": preflight({}), "attempts": 0}
     values = settings()
     blockers = preflight(values, rates_verified=rates_verified)
     result = {"approval": APPROVAL, "blockers": blockers, "attempts": 0}
+    ledger = Ledger(ROOT / ".g1-pilot" / "ledger.sqlite")
+    for route in "ABC":
+        pending = ledger.pending(route)
+        if pending:
+            number, currency, held = pending
+            blockers[route].append("billing_review_required")
+            result.setdefault("outstanding", {})[route] = {
+                "sample": number, "currency": currency, "held_micros": held,
+            }
+    if values.get("G1_DASHSCOPE_WORKSPACE_ID", "").isdigit():
+        result["notice"] = "compare_numeric_workspace_to_beijing_api_host"
     if not live or blockers["A"]:
         return result
     from .pilot_a import PilotModels
 
-    sample = verified_samples()[0]
+    sample = verified_samples()[sample_number - 1]
     models = PilotModels(values["G1_DASHSCOPE_API_KEY"], values["G1_DASHSCOPE_WORKSPACE_ID"], 0)
-    ledger = Ledger(ROOT / ".g1-pilot" / "ledger.sqlite")
     ledger.reserve("A", sample.number)
     result["attempts"] = 1
+    result["sample"] = sample.number
     result["billing_review_required"] = True
     try:
         result.update(first_turn(sample, models, play))
     except Exception:
         result["status"] = "stopped"
+    result["usage"] = models.usage
+    result["stages"] = models.stages
     result["stages_attempted"] = len(models.calls)
     return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", choices=[APPROVAL], help="submit only the first eligible A case")
+    parser.add_argument("--live", choices=[APPROVAL], help="submit one eligible A case")
+    parser.add_argument("--sample", type=int, choices=range(1, 7), default=1,
+                        help="A sample number, in sequence after prior billing review")
     parser.add_argument("--beijing-rates-verified", action="store_true",
                         help="account rates, taxes and caps were checked against G1")
     args = parser.parse_args()
     logging.disable(logging.CRITICAL)
     try:
-        result = run(args.live, rates_verified=args.beijing_rates_verified)
+        result = run(args.live, rates_verified=args.beijing_rates_verified, sample_number=args.sample)
     except Exception:
         parser.exit(2, "pilot stopped, check approval, samples, settings and outstanding holds\n")
     print(json.dumps(result, indent=2))

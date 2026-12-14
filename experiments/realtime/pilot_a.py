@@ -4,9 +4,12 @@ import asyncio
 import base64
 import io
 import json
+import socket
+import ssl
 import time
 import uuid
 import wave
+from contextlib import contextmanager
 
 import httpx
 from websockets.asyncio.client import connect
@@ -19,6 +22,31 @@ from .qwen import QwenSession
 ASR = "qwen3-asr-flash"
 LLM = "qwen-plus-2025-12-01"
 TTS = "cosyvoice-v3-flash"
+
+# Only reviewed protocol constants can leave the process. Raw error text can
+# contain input audio, user text, workspace IDs and authentication details.
+SAFE_CODES = {
+    "InvalidParameter", "InvalidParameter.DataInspection", "invalid_parameter",
+    "invalid_request_error", "InvalidApiKey", "invalid_api_key", "AccessDenied",
+    "access_denied", "Arrearage", "InvalidWorkspace", "WorkspaceNotFound",
+    "NotAuthorized", "NOT AUTHORIZED", "ModelNotFound", "model_not_found",
+    "InvalidRequest", "UnsupportedOperation", "InvalidInput", "DataInspectionFailed",
+    "Throttling.RateQuota", "Throttling.AllocationQuota", "insufficient_quota",
+    "InternalError", "ServiceUnavailable", "InternalError.Algo.InvalidParameter",
+}
+
+
+def safe_code(body):
+    if isinstance(body, dict):
+        error = body.get("error")
+        for record in (body, error):
+            if not isinstance(record, dict):
+                continue
+            for field in ("code", "error_code", "type"):
+                value = record.get(field)
+                if isinstance(value, str) and value in SAFE_CODES:
+                    return value
+    return "unclassified"
 
 
 class DirectSocket(connect):
@@ -40,6 +68,37 @@ class PilotModels:
         self.deadline = deadline
         self.calls = []
         self.usage = {}
+        self.stages = {}
+
+    @contextmanager
+    def _observe(self, model):
+        started = time.monotonic()
+        stats = self.stages[model] = {"status": "pending"}
+        try:
+            yield stats
+            stats["status"] = "ok"
+        except Exception as exc:
+            if stats["status"] == "pending":
+                if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
+                    stats["status"] = "timeout"
+                elif isinstance(exc, (OSError, httpx.TransportError)):
+                    stats["status"] = "transport_error"
+                    cause = exc
+                    for _ in range(6):
+                        if isinstance(cause, socket.gaierror):
+                            stats["status"] = "dns_error"
+                            break
+                        if isinstance(cause, ssl.SSLError):
+                            stats["status"] = "tls_error"
+                            break
+                        cause = cause.__cause__ or cause.__context__
+                        if cause is None:
+                            break
+                else:
+                    stats["status"] = "protocol_error"
+            raise
+        finally:
+            stats["elapsed_ms"] = round((time.monotonic() - started) * 1000, 2)
 
     def _start(self, model):
         remaining = self.deadline - time.monotonic()
@@ -51,22 +110,33 @@ class PilotModels:
         return remaining
 
     async def _post(self, model, payload):
-        async with asyncio.timeout(self._start(model)):
-            async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=None) as client:
-                response = await client.post(self.chat, json={"model": model, **payload}, headers=self.headers)
-                if response.status_code != 200:
-                    raise ValueError("model refused the request")
-                data = response.json()
-                if data.get("model") != model:
-                    raise ValueError("unexpected model version")
-                for name in ("prompt_tokens", "completion_tokens"):
-                    value = data.get("usage", {}).get(name)
-                    if type(value) is int and value >= 0:
-                        self.usage[model + "." + name] = value
-                text = data["choices"][0]["message"]["content"].strip()
-                if not text:
-                    raise ValueError("empty text")
-                return text
+        with self._observe(model) as stats:
+            async with asyncio.timeout(self._start(model)):
+                return await self._chat(model, payload, stats)
+
+    async def _chat(self, model, payload, stats):
+        async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=None) as client:
+            response = await client.post(self.chat, json={"model": model, **payload}, headers=self.headers)
+            stats["http_status"] = response.status_code
+            if response.status_code != 200:
+                stats["status"] = "refused"
+                try:
+                    stats["provider_code"] = safe_code(response.json())
+                except ValueError:
+                    stats["provider_code"] = "unclassified"
+                raise ValueError("model refused the request")
+            data = response.json()
+            if data.get("model") != model:
+                stats["status"] = "model_mismatch"
+                raise ValueError("unexpected model version")
+            for name in ("prompt_tokens", "completion_tokens"):
+                value = data.get("usage", {}).get(name)
+                if type(value) is int and value >= 0:
+                    self.usage[model + "." + name] = value
+            text = data["choices"][0]["message"]["content"].strip()
+            if not text:
+                raise ValueError("empty text")
+            return text
 
     async def transcribe(self, audio, mime, *, scenario_id):
         with wave.open(io.BytesIO(audio), "rb") as wav:
@@ -97,7 +167,12 @@ class PilotModels:
         return Reply(answer, False)
 
     async def synthesize(self, text):
-        if not text.isascii() or not 0 < len(text) <= 400:
+        with self._observe(TTS) as stats:
+            return await self._speak(text, stats)
+
+    async def _speak(self, text, stats):
+        if not 0 < len(text.encode("utf8")) <= 400:
+            stats["status"] = "text_limit"
             raise ValueError("TTS text outside English pilot bounds")
         self.usage["tts_input_chars"] = len(text)
         task_id = uuid.uuid4().hex
@@ -125,7 +200,8 @@ class PilotModels:
                             raise ValueError("unexpected TTS audio")
                         pcm.extend(raw)
                         continue
-                    header = json.loads(raw)["header"]
+                    packet = json.loads(raw)
+                    header = packet["header"]
                     if header.get("task_id") != task_id:
                         raise ValueError("unmatched TTS event")
                     event = header["event"]
@@ -134,7 +210,15 @@ class PilotModels:
                         await ws.send(frame("continue-task", {"input": {"text": text}}))
                         await ws.send(frame("finish-task", {"input": {}}))
                     elif event == "task-finished" and started:
+                        usage = packet.get("payload", {}).get("usage") or {}
+                        chars = usage.get("characters") if isinstance(usage, dict) else None
+                        if type(chars) is int and chars >= 0:
+                            self.usage["tts_reported_chars"] = chars
                         break
+                    elif event == "task-failed":
+                        stats["status"] = "refused"
+                        stats["provider_code"] = safe_code(header)
+                        raise ValueError("TTS rejected task")
                     elif event != "result-generated":
                         raise ValueError("TTS protocol error")
         if not pcm or len(pcm) % 2 or not any(pcm):

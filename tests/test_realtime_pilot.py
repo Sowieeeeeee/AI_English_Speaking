@@ -106,10 +106,41 @@ def test_interrupted_first_attempt_cannot_retry(approved, tmp_path, monkeypatch)
     result = pilot.run("G1-01", rates_verified=True)
     assert result["billing_review_required"]
     assert "private" not in json.dumps(result)
-    with pytest.raises(ValueError):
-        pilot.run("G1-01", rates_verified=True)
+    rerun = pilot.run("G1-01", rates_verified=True)
+    assert rerun["attempts"] == 0
+    assert rerun["blockers"]["A"] == ["billing_review_required"]
+    assert rerun["outstanding"]["A"] == {"sample": 1, "currency": "CNY", "held_micros": 100000}
     with sqlite3.connect(tmp_path / ".g1-pilot" / "ledger.sqlite") as db:
         assert db.execute("SELECT held,settled FROM attempts").fetchall() == [(100000, None)]
+
+
+def test_next_case_requires_review_and_never_resends_the_failed_sample(approved, tmp_path, monkeypatch):
+    monkeypatch.setattr(pilot, "ROOT", tmp_path)
+    monkeypatch.setattr(pilot, "settings", lambda: {
+        "G1_DASHSCOPE_API_KEY": "test-only", "G1_DASHSCOPE_WORKSPACE_ID": "ws-demo",
+    })
+    cases = pilot_samples.compose([b"\x00\x10" * 8000] * 15)
+    monkeypatch.setattr(pilot, "verified_samples", lambda: cases)
+    requested = []
+    monkeypatch.setattr(pilot, "first_turn", lambda sample, *_: requested.append(sample.number) or {})
+    ledger = budget.Ledger(tmp_path / ".g1-pilot" / "ledger.sqlite")
+    ledger.reserve("A", 1)
+    assert pilot.run("G1-01", rates_verified=True, sample_number=2)["attempts"] == 0
+    ledger.settle("A", 1, "CNY", 0)
+    with pytest.raises(ValueError):
+        pilot.run("G1-01", rates_verified=True, sample_number=1)
+    with pytest.raises(ValueError):
+        pilot.run("G1-01", rates_verified=True, sample_number=3)
+    assert pilot.run("G1-01", rates_verified=True, sample_number=2)["attempts"] == 1
+    assert requested == [2]
+
+
+def test_numeric_workspace_hint_does_not_disclose_the_label(approved, tmp_path, monkeypatch):
+    monkeypatch.setattr(pilot, "ROOT", tmp_path)
+    monkeypatch.setattr(pilot, "settings", lambda: {"G1_DASHSCOPE_WORKSPACE_ID": "12345678"})
+    result = pilot.run()
+    assert result["notice"] == "compare_numeric_workspace_to_beijing_api_host"
+    assert "12345678" not in json.dumps(result)
 
 
 class MockCosyVoice:
@@ -164,6 +195,8 @@ def test_pilot_fastapi_and_three_stages_with_mock_transport(approved, monkeypatc
     report = pilot.first_turn(sample, models, lambda pcm: time.monotonic())
     assert requests == [pilot_a.ASR, pilot_a.LLM]
     assert models.calls == [pilot_a.ASR, pilot_a.LLM, pilot_a.TTS]
+    assert all(stage["status"] == "ok" for stage in models.stages.values())
+    assert all(stage["elapsed_ms"] >= 0 for stage in models.stages.values())
     assert report["trial"]["source"] == "player_estimate"
     assert report["usage"]["tts_output_samples"] == 2400
     assert "private" not in json.dumps(report)
@@ -181,3 +214,33 @@ def test_stage_guards_stop_before_network(approved):
     with pytest.raises(ValueError):
         asyncio.run(models.synthesize("z" * 401))
     assert models.calls == []
+
+
+def test_failed_response_omits_provider_message_and_headers(approved, monkeypatch):
+    def refused(request):
+        return httpx.Response(400, json={"error": {
+            "code": "InvalidParameter", "message": "private error", "request_id": "private",
+        }})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(pilot_a.httpx, "AsyncClient", lambda **kw: client(
+        transport=httpx.MockTransport(refused), **kw))
+    models = pilot_a.PilotModels("test-only", "ws-demo", time.monotonic() + 8)
+    with pytest.raises(ValueError):
+        asyncio.run(models._post(pilot_a.ASR, {}))
+    stats = models.stages[pilot_a.ASR]
+    assert stats["status"] == "refused" and stats["http_status"] == 400
+    assert stats["provider_code"] == "InvalidParameter"
+    assert set(stats) == {"elapsed_ms", "status", "http_status", "provider_code"}
+    assert "private" not in json.dumps(stats)
+
+
+@pytest.mark.parametrize("body,expected", [
+    ({"code": "InvalidApiKey"}, "InvalidApiKey"),
+    ({"error_code": "AccessDenied"}, "AccessDenied"),
+    ({"error": {"type": "invalid_request_error", "code": "personal-data"}}, "invalid_request_error"),
+    ({"code": "private", "error": {"code": ["private"]}}, "unclassified"),
+    ("private", "unclassified"),
+])
+def test_only_known_codes_can_be_serialized(body, expected):
+    assert pilot_a.safe_code(body) == expected

@@ -28,6 +28,15 @@ class Ledger:
     def __init__(self, path: Path):
         self.path = path
 
+    def pending(self, route: str):
+        if not self.path.is_file():
+            return None
+        with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            return db.execute(
+                "SELECT sample,currency,held FROM attempts "
+                "WHERE route=? AND settled IS NULL ORDER BY sample LIMIT 1", (route,),
+            ).fetchone()
+
     def reserve(self, route: str, number: int, now=None):
         if not active(now) or type(number) is not int or not 1 <= number <= 10:
             raise ValueError("outside pilot window or count")

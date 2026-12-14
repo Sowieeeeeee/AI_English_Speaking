@@ -20,7 +20,7 @@ def elapsed(start):
     return round((time.perf_counter() - start) * 1000, 2)
 
 
-def validate_session(route, config, report):
+def validate_session(route, config, report, *, semantic=False):
     """Check only negotiated protocol fields. Never serialize the acknowledgement."""
     report["phase"] = "verify_format"
     audio = config["audio"]
@@ -46,8 +46,9 @@ def validate_session(route, config, report):
     report["transcription_disabled"] = transcript is None or (
         isinstance(transcript, dict) and not any(transcript.values()))
     report["tools_disabled"] = not config.get("tools")
-    if not (report["vad_disabled"] and report["transcription_disabled"] and report["tools_disabled"]):
-        report["phase"] = "verify_manual_mode"
+    correct_mode = (isinstance(turn, dict) and turn.get("type") == "semantic_vad") if semantic else turn is None
+    if not (correct_mode and report["transcription_disabled"] and report["tools_disabled"]):
+        report["phase"] = "verify_semantic_mode" if semantic else "verify_manual_mode"
         raise ValueError("unexpected automation")
     for obj, hz in ((source, 16000), (target, 24000)):
         if obj["format"]["type"] != fmt or obj["format"][rate] != hz:
@@ -57,7 +58,7 @@ def validate_session(route, config, report):
         raise ValueError("unexpected model")
     report["model_confirmed"] = config.get("model") == MODELS[route]
     report["cap_echoed"] = cap is not None
-    report["manual_ack"] = True
+    report["semantic_ack" if semantic else "manual_ack"] = True
 
 
 def measured_usage(response):

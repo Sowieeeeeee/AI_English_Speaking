@@ -15,6 +15,7 @@ class StreamPlayer:
         self.underflows = 0
         self.starved = 0
         self.finished = False
+        self.output_blocks = []
 
     def __enter__(self):
         import sounddevice
@@ -60,6 +61,7 @@ class StreamPlayer:
         self.first_write = self.first_write or now
         dac = now + max(0, timing.outputBufferDacTime - timing.currentTime)
         self.last_output = dac + size / 48000
+        self.output_blocks.append((dac, self.position // 2, size // 2))
         if self.first_voice is None:
             offset = _audible_offset(block.ljust(480, b"\x00"))
             if offset is not None:
@@ -70,3 +72,14 @@ class StreamPlayer:
         async with asyncio.timeout(14):
             while self.position < len(self.audio) or time.perf_counter() < self.last_output:
                 await asyncio.sleep(0.01)
+
+    def played_at(self, now):
+        """Count audio samples scheduled before now, ignoring gaps filled with silence."""
+        for start, end, size in reversed(self.output_blocks):
+            if start <= now:
+                return end - size + min(size, int((now - start) * 24000))
+        return 0
+
+    def halt(self):
+        self.stream.abort()
+        return time.perf_counter()

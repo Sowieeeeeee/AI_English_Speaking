@@ -27,9 +27,12 @@ class HiggsSession(RealtimeSession):
         }
 
     def _truncate(self, current: Playback):
+        self.truncate_played(current.item_id, current.content_index, current.played_samples)
+
+    def truncate_played(self, item_id: str, content_index: int, samples: int):
         self.send({
             "type": "conversation.item.truncate",
-            "item_id": current.item_id,
-            "content_index": current.content_index,
-            "audio_end_ms": current.played_samples * 1000 // self.output_rate,
+            "item_id": item_id,
+            "content_index": content_index,
+            "audio_end_ms": samples * 1000 // self.output_rate,
         })

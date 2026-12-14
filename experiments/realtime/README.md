@@ -73,3 +73,16 @@ node --test tests/realtime-benchmark.test.cjs
 [实验入口](pilot_manual.py)固定官方端点，检查手动配置、模型、采样率和输出限制，按标注时间送入首句。等待一次缓冲提交确认，才发一次创建回复。没有探活、重发或续连。只有完成且用量在范围内才能继续。仅配置阶段停止的记录可在人工核实未发送音频和生成请求后用 `acknowledge_unsent` 留痕，不返还名额或推测费用。缺失实际回复用量时禁止继续。C 选择 B 首个通过用量检查的相同样本。
 
 [流式播放器](pilot_player.py)按 10 ms 窗口输出，以送入声卡的时间估算首声。详见[测量口径和脱敏复算](../../docs/mobile/evidence/C04i-manual.md)。不能直接与 A 的自动判停和整段播放结果混合。
+
+## B 自动判停与插话
+
+[G1-02](../../docs/mobile/G1-NATURAL.md)已执行完毕。下面的预检和回归命令不会向模型发包。
+
+```powershell
+.\.venv\Scripts\python.exe -m experiments.realtime.pilot_natural
+.\.venv\Scripts\python.exe -m pytest -q tests/test_realtime_natural.py
+```
+
+原开发机预检显示 `attempt_limit_reached`，过期后显示 `outside_approval_window`。本批使用同一账本的独立 `natural_attempts` 表，依次预留第 2、6、7、8、9、10 条。每条握手前全额保留 0.05 美元，失败和提前结束也占用名额。授权不随代码副本转移。
+
+[实验入口](pilot_natural.py)校验语义判停、模型、输入输出格式和输出上限，不主动提交或创建回复。每 20 ms 输入一帧，等待判停和插话时填入静音。收到新的语音开始事件时停止播放，按回调估算的已播采样数截断。即使先收到取消也保留必要的截断信息。第二个不同回复出现就断开。未确认插话时有音频排队的样本不算有效打断。首声提前、误停和普通回复取消均单列，见[实测报告](../../docs/mobile/evidence/C04j-natural.md)。

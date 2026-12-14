@@ -1,4 +1,4 @@
-"""Approved G1-01 caps. Amounts are integer millionths in the named currency."""
+"""Approved G1 caps. Amounts are integer millionths in the named currency."""
 
 import sqlite3
 from contextlib import closing, contextmanager
@@ -14,6 +14,11 @@ MANUAL = "G1-01-BC"
 APPROVALS = (APPROVAL, FIRST_RETRY, ASR_CHECK, FULL_HOLD, MANUAL)
 START = datetime.fromisoformat("2026-12-14T15:25:00+08:00")
 END = START + timedelta(hours=24)
+NATURAL = "G1-02"
+NATURAL_START = datetime.fromisoformat("2026-12-14T20:51:00+08:00")
+NATURAL_CASES = (2, 6, 7, 8, 9, 10)
+NATURAL_HOLD = 50_000
+NATURAL_CAP = 300_000
 # Currency, route limit, amount held before the next attempt.
 LIMITS = {
     "A": ("CNY", 1_000_000, 100_000),
@@ -25,6 +30,11 @@ LIMITS = {
 def active(now=None):
     now = now or datetime.now(timezone.utc)
     return START <= now and now + timedelta(seconds=30) <= END
+
+
+def natural_active(now=None):
+    now = now or datetime.now(timezone.utc)
+    return NATURAL_START <= now and active(now)
 
 
 class Ledger:
@@ -89,6 +99,37 @@ class Ledger:
             return 0
         with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             return db.execute("SELECT COUNT(*) FROM attempts WHERE route=?", (route,)).fetchone()[0]
+
+    @staticmethod
+    def _natural_state(db):
+        rows = db.execute(
+            "SELECT sample, held FROM natural_attempts WHERE approval=? ORDER BY rowid", (NATURAL,)
+        ).fetchall()
+        held = sum(amount for _, amount in rows)
+        if rows != [(n, NATURAL_HOLD) for n in NATURAL_CASES[:len(rows)]]:
+            raise ValueError("invalid natural pilot ledger")
+        remaining = NATURAL_CASES[len(rows):]
+        return (remaining[0] if remaining and held + NATURAL_HOLD <= NATURAL_CAP else None, held)
+
+    def natural_state(self):
+        if self.path.is_file():
+            with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='natural_attempts'").fetchone():
+                    return self._natural_state(db)
+        return NATURAL_CASES[0], 0
+
+    def reserve_natural(self, number, now=None):
+        if type(number) is not int or number not in NATURAL_CASES or not natural_active(now):
+            raise ValueError("outside natural pilot approval")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.path, timeout=0)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""CREATE TABLE IF NOT EXISTS natural_attempts (
+                approval TEXT, sample INTEGER, held INTEGER, settled INTEGER,
+                PRIMARY KEY (approval, sample))""")
+            if number != self._natural_state(db)[0]:
+                raise ValueError("natural pilot out of order or exhausted")
+            db.execute("INSERT INTO natural_attempts VALUES (?,?,?,NULL)", (NATURAL, number, NATURAL_HOLD))
 
     @staticmethod
     def _next_manual(db, route):

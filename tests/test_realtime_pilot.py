@@ -105,10 +105,63 @@ def test_boson_settings_support_local_name_without_exposing_key(approved, tmp_pa
     assert pilot.settings()["G1_BOSON_API_KEY"] == "dedicated"
 
 
+def test_asr_verification_counts_toward_shared_limit_and_blocks_replay(tmp_path):
+    ledger = budget.Ledger(tmp_path / "ledger.sqlite")
+    with pytest.raises(ValueError):
+        ledger.reserve("A", 2, budget.START, approval=budget.ASR_CHECK)
+    ledger.reserve("A", 1, budget.START)
+    ledger.reserve("A", 1, budget.START, approval=budget.FIRST_RETRY)
+    for route, n in [("A", 1), ("B", 2), ("C", 2), ("A", 3)]:
+        with pytest.raises(ValueError):
+            ledger.reserve(route, n, budget.START, approval=budget.ASR_CHECK)
+    ledger.reserve("A", 2, budget.START, approval=budget.ASR_CHECK)
+    assert ledger.pending("A") == (None, "CNY", 300_000)
+    with pytest.raises(ValueError):
+        ledger.reserve("A", 2, budget.START, approval=budget.ASR_CHECK)
+    with pytest.raises(ValueError):
+        ledger.reserve("A", 3, budget.START)
+    for approval, n in [(budget.APPROVAL, 1), (budget.FIRST_RETRY, 1), (budget.ASR_CHECK, 2)]:
+        ledger.settle("A", n, "CNY", 100_000, approval=approval)
+    assert ledger.pending("A") is None
+    with pytest.raises(ValueError):
+        ledger.reserve("A", 2, budget.START)
+    for n in range(3, 10):
+        ledger.reserve("A", n, budget.START)
+        ledger.settle("A", n, "CNY", 100_000)
+    with pytest.raises(ValueError):
+        ledger.reserve("A", 10, budget.START)
+
+
+def test_local_asr_key_requires_explicit_reference(approved, tmp_path, monkeypatch):
+    monkeypatch.setattr(pilot, "ROOT", tmp_path)
+    for name in ("G1_DASHSCOPE_API_KEY", "ASR_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    env = tmp_path / ".env"
+    env.write_text("ASR_API_KEY=fake-only\n")
+    assert not pilot.settings()["G1_DASHSCOPE_API_KEY"]
+    env.write_text("ASR_API_KEY=fake-only\nG1_DASHSCOPE_API_KEY=${ASR_API_KEY}\n")
+    assert pilot.settings()["G1_DASHSCOPE_API_KEY"] == "fake-only"
+    assert "fake-only" not in json.dumps(pilot.run())
+
+
+def test_incorrect_key_and_workspace_are_blocked_before_reservation(approved, tmp_path, monkeypatch):
+    monkeypatch.setattr(pilot, "ROOT", tmp_path)
+    url = "https://ws-demo.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+    monkeypatch.setattr(pilot, "settings", lambda: {
+        "G1_DASHSCOPE_API_KEY": url, "G1_DASHSCOPE_WORKSPACE_ID": "12345678",
+    })
+    result = pilot.run("G1-01", rates_verified=True)
+    assert result["attempts"] == 0
+    for route in "AC":
+        assert {"invalid_workspace", "invalid_beijing_test_key"} <= set(result["blockers"][route])
+    assert url not in json.dumps(result)
+    assert not list(tmp_path.iterdir())
+
+
 def test_retry_once_requires_original_hold_and_consumes_one_slot(approved, tmp_path, monkeypatch):
     monkeypatch.setattr(pilot, "ROOT", tmp_path)
     monkeypatch.setattr(pilot, "settings", lambda: {
-        "G1_DASHSCOPE_API_KEY": "test-only", "G1_DASHSCOPE_WORKSPACE_ID": "12345678",
+        "G1_DASHSCOPE_API_KEY": "test-only", "G1_DASHSCOPE_WORKSPACE_ID": "ws-demo",
     })
     sample = pilot_samples.Stimulus(1, "normal", b"")
     monkeypatch.setattr(pilot, "verified_samples", lambda: [sample])

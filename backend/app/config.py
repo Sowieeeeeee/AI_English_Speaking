@@ -23,7 +23,7 @@ class Settings(BaseSettings):
 
     asr_api_key: str = ""
     asr_base_url: str = ""
-    # auto | qwen | whisper — auto picks qwen when base_url contains dashscope
+    # Auto recognizes both DashScope and workspace-specific Qwen endpoints.
     asr_provider: str = "auto"
     asr_model: str = "qwen3-asr-flash"
     whisper_model: str = "whisper-1"

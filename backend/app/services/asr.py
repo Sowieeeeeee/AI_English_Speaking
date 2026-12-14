@@ -1,5 +1,7 @@
 import base64
 import io
+import re
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -14,6 +16,19 @@ MOCK_BY_SCENARIO: dict[str, str] = {
 MOCK_DEFAULT = "Hello, I am practicing my spoken English today."
 
 QWEN_COMPAT_BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+QWEN_WORKSPACE_HOST = re.compile(r"([a-z0-9-]+)\.[a-z0-9-]+\.maas\.aliyuncs\.com")
+
+
+def valid_qwen_key(value: str) -> bool:
+    # A Base URL, numeric row ID or masked key cannot be used as a bearer token.
+    return bool(re.fullmatch(r"[A-Za-z0-9_-]+", value)) and not value.isdigit()
+
+
+def _qwen_host(host: str) -> bool:
+    return bool(QWEN_WORKSPACE_HOST.fullmatch(host)) or host in {
+        "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com",
+        "dashscope-us.aliyuncs.com", "cn-hongkong.dashscope.aliyuncs.com",
+    }
 
 
 def _resolve_provider() -> str:
@@ -25,8 +40,8 @@ def _resolve_provider() -> str:
         return "whisper"
     if explicit == "mock":
         return "mock"
-    base = (settings.asr_base_url or "").lower()
-    if "dashscope" in base:
+    base = (settings.asr_base_url or "").strip()
+    if _qwen_host(urlsplit(base).hostname or ""):
         return "qwen"
     return "whisper"
 
@@ -34,9 +49,18 @@ def _resolve_provider() -> str:
 def _qwen_base_url() -> str:
     settings = get_settings()
     base = (settings.asr_base_url or "").strip().rstrip("/")
-    if "dashscope" in base.lower():
-        return base
-    return QWEN_COMPAT_BASE.rstrip("/")
+    if not base:
+        return QWEN_COMPAT_BASE
+    parts = urlsplit(base)
+    host = parts.hostname or ""
+    match = QWEN_WORKSPACE_HOST.fullmatch(host)
+    if (
+        parts.scheme != "https" or parts.netloc.lower() != host or not _qwen_host(host)
+        or parts.path not in ("", "/compatible-mode/v1") or parts.query or parts.fragment
+        or (match and match[1].isdigit())
+    ):
+        raise ValueError("Check the Qwen ASR Base URL from the API Key page.")
+    return f"https://{host}/compatible-mode/v1"
 
 
 def _mime_for_content_type(content_type: str) -> str:
@@ -77,22 +101,12 @@ async def transcribe(
     return text, False, "whisper"
 
 
-async def _transcribe_qwen_asr(
-    audio_bytes: bytes,
-    content_type: str,
-    api_key: str,
-) -> str:
-    """通义千问 Qwen3-ASR-Flash via DashScope OpenAI-compatible API."""
-    settings = get_settings()
-    base_url = _qwen_base_url()
-    url = f"{base_url}/chat/completions"
-
+def qwen_asr_payload(audio_bytes: bytes, content_type: str) -> dict:
     mime = _mime_for_content_type(content_type)
     b64 = base64.b64encode(audio_bytes).decode("ascii")
     data_uri = f"data:{mime};base64,{b64}"
 
-    payload = {
-        "model": settings.asr_model or "qwen3-asr-flash",
+    return {
         "messages": [
             {
                 "role": "user",
@@ -111,7 +125,31 @@ async def _transcribe_qwen_asr(
         },
     }
 
-    async with httpx.AsyncClient(timeout=120.0) as client:
+
+def qwen_asr_text(body: dict) -> str:
+    try:
+        text = body["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise ValueError("Unexpected Qwen ASR response.") from exc
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Qwen ASR returned an empty transcript.")
+    return text.strip()
+
+
+async def _transcribe_qwen_asr(
+    audio_bytes: bytes,
+    content_type: str,
+    api_key: str,
+) -> str:
+    api_key = api_key.strip()
+    if not valid_qwen_key(api_key):
+        raise ValueError("Check the Qwen ASR API key.")
+    url = f"{_qwen_base_url()}/chat/completions"
+    payload = {
+        "model": get_settings().asr_model or "qwen3-asr-flash",
+        **qwen_asr_payload(audio_bytes, content_type),
+    }
+    async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=10), follow_redirects=False) as client:
         response = await client.post(
             url,
             headers={
@@ -120,24 +158,13 @@ async def _transcribe_qwen_asr(
             },
             json=payload,
         )
-        if response.is_error:
-            err_preview = response.text[:300]
+        if response.status_code != 200:
             raise httpx.HTTPStatusError(
-                f"Qwen ASR {response.status_code}: {err_preview}",
+                f"Qwen ASR HTTP {response.status_code}",
                 request=response.request,
                 response=response,
             )
-        body = response.json()
-
-    try:
-        text = body["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError) as exc:
-        raise ValueError(f"Unexpected Qwen ASR response: {body}") from exc
-
-    text = (text or "").strip()
-    if not text:
-        raise ValueError("Qwen ASR returned an empty transcript.")
-    return text
+        return qwen_asr_text(response.json())
 
 
 async def _transcribe_openai_whisper(

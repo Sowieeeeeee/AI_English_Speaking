@@ -17,7 +17,7 @@ class QwenSession(RealtimeSession):
 
     @staticmethod
     def endpoint(workspace: str) -> str:
-        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", workspace):
+        if workspace.isdigit() or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", workspace):
             raise ValueError("expected a single workspace label")
         return (
             f"wss://{workspace}.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime"

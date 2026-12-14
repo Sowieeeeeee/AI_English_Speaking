@@ -1,7 +1,6 @@
 """Single-attempt Beijing model calls for the A pilot. No live application settings."""
 
 import asyncio
-import base64
 import io
 import json
 import socket
@@ -14,6 +13,7 @@ from contextlib import contextmanager
 import httpx
 from websockets.asyncio.client import connect
 
+from backend.app.services.asr import qwen_asr_payload, qwen_asr_text, valid_qwen_key
 from backend.app.services.dialogue_models import Reply, Speech, Transcription
 from .pilot_budget import active
 from .pilot_samples import PROMPT
@@ -57,7 +57,7 @@ class DirectSocket(connect):
 
 class PilotModels:
     def __init__(self, key, workspace, deadline):
-        if not key or not key.isascii() or not key.isprintable() or " " in key:
+        if not valid_qwen_key(key):
             raise ValueError("missing or invalid pilot credential")
         if workspace:
             QwenSession.endpoint(workspace)
@@ -136,6 +136,8 @@ class PilotModels:
                 value = data.get("usage", {}).get(name)
                 if type(value) is int and value >= 0:
                     self.usage[model + "." + name] = value
+            if model == ASR:
+                return qwen_asr_text(data)
             text = data["choices"][0]["message"]["content"].strip()
             if not text:
                 raise ValueError("empty text")
@@ -146,13 +148,7 @@ class PilotModels:
             if wav.getparams()[:3] != (1, 2, 16000) or not 0 < wav.getnframes() <= 192000:
                 raise ValueError("unexpected input format")
             self.usage["asr_samples"] = wav.getnframes()
-        encoded = base64.b64encode(audio).decode("ascii")
-        text = await self._post(ASR, {
-            "messages": [{"role": "user", "content": [
-                {"type": "input_audio", "input_audio": {"data": "data:audio/wav;base64," + encoded}}
-            ]}],
-            "stream": False, "asr_options": {"language": "en", "enable_itn": False},
-        })
+        text = await self._post(ASR, qwen_asr_payload(audio, "audio/wav"))
         return Transcription(text, False, ASR)
 
     async def reply(self, scenario_id, history, **_):

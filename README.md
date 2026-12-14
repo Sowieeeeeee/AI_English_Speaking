@@ -135,9 +135,10 @@ TTS_BASE_URL=
 #### 方式 B：百炼云端（推荐，完整体验）
 
 1. 打开 [阿里云百炼控制台](https://bailian.console.aliyun.com) 创建 API Key。
-2. 保持 `MOCK_MODE=false`，在 `.env` 中至少填写 `ASR_API_KEY=`（你的密钥）。
-3. `LLM_API_KEY`、`TTS_API_KEY` 可留空，会自动复用 `ASR_API_KEY`。
-4. 保存后执行第 2 步；首页健康检查应显示 `ASR` / `LLM` / `TTS` 为 Qwen（非 MOCK）。
+2. 保持 `MOCK_MODE=false`，在 `ASR_API_KEY` 填入完整密钥。表格中的数字 ID 和带星号的展示值都不能用于鉴权。
+3. 将同一地域、同一业务空间的 OpenAI 兼容 Base URL 填入 `ASR_BASE_URL`。北京专属地址形如 `https://<业务空间ID>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`。程序会补上 `/chat/completions`。上面的通用域名仍可用于存量配置。
+4. `LLM_API_KEY`、`TTS_API_KEY` 可留空，会自动复用 `ASR_API_KEY`。
+5. 保存后启动或重启服务。`/api/health` 用于核对本机读取的配置，验证上游识别还要检查真实请求是否返回非空文本。
 
 > **安全提示：** 切勿将真实 API Key 写入 README、文档或提交到 Git。`.env` 已在 `.gitignore` 中忽略。  
 > 通义 ASR、LLM、TTS 可共用同一百炼 Key。扫描 PDF/图片如需 OCR，可在 `.env` 追加 `OCR_API_KEY=`（同样可复用 ASR Key）。  
@@ -146,7 +147,7 @@ TTS_BASE_URL=
 | 现象 | 处理 |
 |------|------|
 | 仍显示 MOCK | 确认 `MOCK_MODE=false`、`ASR_API_KEY` 已填 |
-| ASR/LLM 502 | 检查 Key、余额、`ASR_BASE_URL` / `LLM_BASE_URL` 为 `dashscope.aliyuncs.com` |
+| ASR/LLM 502 | 检查密钥、余额、模型授权及 Base URL 所属地域。ASR 支持[工作空间专属域名和 DashScope 通用域名](https://help.aliyun.com/zh/model-studio/regions) |
 | TTS 无声音 | 确认 `TTS_API_KEY` 或 `ASR_API_KEY` 有效；或暂用浏览器朗读兜底 |
 | 上传 PDF 无文字 | 在 `.env` 增加 `OCR_API_KEY=`（可复用 ASR Key）；扫描件自动 OCR，单文件 ≤10MB |
 

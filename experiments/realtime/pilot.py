@@ -13,6 +13,8 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
+from backend.app.services.asr import valid_qwen_key
+
 from .measure import Trial
 from .pilot_budget import APPROVAL, FIRST_RETRY, ROOT, Ledger, active
 from .pilot_samples import MS, baseline_commit_ms, verified_samples
@@ -26,8 +28,11 @@ def settings():
     def read(name):
         return (os.environ.get(name) or local.get(name) or "").strip()
 
+    key = read("G1_DASHSCOPE_API_KEY")
+    if key == "${ASR_API_KEY}":
+        key = read("ASR_API_KEY")
     return {
-        "G1_DASHSCOPE_API_KEY": read("G1_DASHSCOPE_API_KEY"),
+        "G1_DASHSCOPE_API_KEY": key,
         "G1_DASHSCOPE_WORKSPACE_ID": read("G1_DASHSCOPE_WORKSPACE_ID"),
         "G1_BOSON_API_KEY": read("G1_BOSON_API_KEY") or read("BosonAI_API_KEY"),
     }
@@ -44,6 +49,9 @@ def preflight(values, *, rates_verified=False):
     if not values.get("G1_DASHSCOPE_API_KEY"):
         for route in "AC":
             blockers[route].append("missing_beijing_test_key")
+    elif not valid_qwen_key(values["G1_DASHSCOPE_API_KEY"]):
+        for route in "AC":
+            blockers[route].append("invalid_beijing_test_key")
     if not rates_verified:
         for route in "AC":
             blockers[route].append("account_rate_unverified")

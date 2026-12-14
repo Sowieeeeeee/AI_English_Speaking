@@ -1,4 +1,4 @@
-"""G1 preflight by default. Submit at most one explicitly selected A case."""
+"""G1 preflight by default. Submit at most one approved case."""
 
 import argparse
 import base64
@@ -17,7 +17,7 @@ from dotenv import dotenv_values
 from backend.app.services.asr import valid_qwen_key
 
 from .measure import Trial
-from .pilot_budget import APPROVAL, FIRST_RETRY, FULL_HOLD, ROOT, Ledger, active
+from .pilot_budget import APPROVAL, FIRST_RETRY, FULL_HOLD, MANUAL, ROOT, Ledger, active
 from .pilot_observation import interrupt, resume, send_frames
 from .pilot_samples import PHRASES, baseline_commit_ms, verified_samples
 from .qwen import QwenSession
@@ -40,13 +40,13 @@ def settings():
     }
 
 
-def preflight(values, *, rates_verified=False):
+def preflight(values, *, rates_verified=False, manual=False):
     if not active():
         return {route: ["outside_approval_window"] for route in "ABC"}
     blockers = {
         "A": [],
-        "B": ["processing_region_unconfirmed", "cost_ceiling_unverified"],
-        "C": ["single_response_ceiling_unverified"],
+        "B": [] if manual else ["processing_region_unconfirmed", "cost_ceiling_unverified"],
+        "C": [] if manual else ["single_response_ceiling_unverified"],
     }
     if not values.get("G1_DASHSCOPE_API_KEY"):
         for route in "AC":
@@ -68,6 +68,8 @@ def preflight(values, *, rates_verified=False):
                 blockers[route].append("invalid_workspace")
     if not values.get("G1_BOSON_API_KEY"):
         blockers["B"].append("missing_test_key")
+    elif manual and not re.fullmatch(r"[A-Za-z0-9_.-]+", values["G1_BOSON_API_KEY"]):
+        blockers["B"].append("invalid_test_key")
     return blockers
 
 
@@ -190,7 +192,16 @@ def _show_pending(ledger, result, route):
     return bool(pending)
 
 
-def run(live=None, *, rates_verified=False, sample_number=1):
+def run(live=None, *, rates_verified=False, sample_number=1, route="A"):
+    if route in ("B", "C"):
+        from .pilot_manual import run_manual
+
+        values = settings() if active() else {}
+        blockers = preflight(values, rates_verified=rates_verified, manual=True)
+        ledger = Ledger(ROOT / ".g1-pilot" / "ledger.sqlite")
+        return run_manual(route, sample_number, values, ledger, live=live, blockers=blockers[route])
+    if route != "A":
+        raise ValueError("unknown pilot route")
     if live not in (None, APPROVAL, FIRST_RETRY, FULL_HOLD):
         raise ValueError("unknown approval")
     retry = live == FIRST_RETRY
@@ -259,19 +270,21 @@ def run(live=None, *, rates_verified=False, sample_number=1):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", choices=[APPROVAL, FIRST_RETRY, FULL_HOLD], help="submit one eligible A case")
-    parser.add_argument("--sample", type=int, choices=range(1, 10), default=1,
-                        help="A sample number, in sequence within the selected approval")
+    parser.add_argument("--route", choices=["A", "B", "C"], default="A", help="B/C run in manual mode only")
+    parser.add_argument("--live", choices=[APPROVAL, FIRST_RETRY, FULL_HOLD, MANUAL], help="submit one case")
+    parser.add_argument("--sample", type=int, choices=range(1, 11), default=1,
+                        help="sample number, in sequence within the selected approval")
     parser.add_argument("--beijing-rates-verified", action="store_true",
                         help="account rates, taxes and caps were checked against G1")
     args = parser.parse_args()
     logging.disable(logging.CRITICAL)
     try:
-        result = run(args.live, rates_verified=args.beijing_rates_verified, sample_number=args.sample)
+        result = run(args.live, rates_verified=args.beijing_rates_verified, sample_number=args.sample,
+                     route=args.route)
     except Exception:
         parser.exit(2, "pilot stopped, check approval, samples, settings and outstanding holds\n")
     print(json.dumps(result, indent=2))
-    if args.live and result.get("trial", {}).get("status") != "ok":
+    if args.live and (result.get("trial", result).get("status") != "ok" or not result.get("usage_checked", True)):
         raise SystemExit(2)
 
 

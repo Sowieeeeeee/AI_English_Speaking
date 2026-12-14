@@ -10,7 +10,8 @@ APPROVAL = "G1-01"
 FIRST_RETRY = "G1-01-R1"
 ASR_CHECK = "G1-01-ASR"
 FULL_HOLD = "G1-01-A"
-APPROVALS = (APPROVAL, FIRST_RETRY, ASR_CHECK, FULL_HOLD)
+MANUAL = "G1-01-BC"
+APPROVALS = (APPROVAL, FIRST_RETRY, ASR_CHECK, FULL_HOLD, MANUAL)
 START = datetime.fromisoformat("2026-12-14T15:25:00+08:00")
 END = START + timedelta(hours=24)
 # Currency, route limit, amount held before the next attempt.
@@ -89,6 +90,68 @@ class Ledger:
         with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             return db.execute("SELECT COUNT(*) FROM attempts WHERE route=?", (route,)).fetchone()[0]
 
+    @staticmethod
+    def _next_manual(db, route):
+        currency, cap, hold = LIMITS[route]
+        rows = db.execute(
+            "SELECT approval, sample, currency, held FROM attempts WHERE route=? ORDER BY sample", (route,)
+        ).fetchall()
+        if len(rows) >= 10 or (len(rows) + 1) * hold > cap or (route == "C" and rows):
+            return None
+        if route == "C":
+            # Match the first actual B response even if an earlier session ended before audio.
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='checked_usage'").fetchone():
+                matched = db.execute(
+                    "SELECT MIN(sample) FROM checked_usage WHERE route='B' AND inputs IS NOT NULL"
+                ).fetchone()[0]
+                if matched is not None:
+                    return matched
+        for n, row in enumerate(rows, 1):
+            if row != (MANUAL, n, currency, hold):
+                return None
+            if not db.execute("SELECT 1 FROM checked_usage WHERE route=? AND sample=?", (route, n)).fetchone():
+                return None
+        return len(rows) + 1
+
+    def next_manual(self, route):
+        if route not in ("B", "C"):
+            raise ValueError("unexpected manual route")
+        if not self.path.is_file():
+            return 1
+        with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            return self._next_manual(db, route)
+
+    def check_usage(self, route, number, inputs, outputs):
+        if route not in ("B", "C") or any(type(v) is not int or v <= 0 for v in (inputs, outputs)):
+            raise ValueError("no reliable usage")
+        if route == "B" and (inputs > 16384 or outputs > 512 or 3 * inputs + 18 * outputs > 4 * LIMITS["B"][2]):
+            raise ValueError("usage exceeds pilot plan")
+        if route == "C" and (inputs > 196608 or outputs > 65536):
+            raise ValueError("unexpected usage")
+        with closing(sqlite3.connect(self.path, timeout=0)) as db, db:
+            row = db.execute(
+                "INSERT INTO checked_usage SELECT route,sample,?,? FROM attempts "
+                "WHERE approval=? AND route=? AND sample=?", (inputs, outputs, MANUAL, route, number)
+            )
+            if row.rowcount != 1:
+                raise ValueError("no matching reservation")
+
+    def acknowledge_unsent(self, report):
+        """Audit a configuration-only B session. No token or settlement amounts are inferred."""
+        if (report.get("route") != "B" or report.get("approval") != MANUAL
+                or report.get("last_event") != "session.created" or report.get("status") != "protocol"
+                or report.get("phase") not in {"verify_manual_mode", "verify_format", "verify_output_limit",
+                                               "verify_model", "verify_session"}
+                or any(k in report for k in ("input_ms", "requested", "usage", "manual_ack"))):
+            raise ValueError("not a configuration-only session")
+        with closing(sqlite3.connect(self.path, timeout=0)) as db, db:
+            row = db.execute(
+                "INSERT INTO checked_usage SELECT route,sample,NULL,NULL FROM attempts "
+                "WHERE approval=? AND route='B' AND sample=?", (MANUAL, report["sample"])
+            )
+            if row.rowcount != 1:
+                raise ValueError("no matching reservation")
+
     def reserve(self, route: str, number: int, now=None, *, approval=APPROVAL):
         if not active(now) or type(number) is not int or not 1 <= number <= 10:
             raise ValueError("outside pilot window or count")
@@ -98,6 +161,8 @@ class Ledger:
             raise ValueError("outside approval scope")
         if approval == FULL_HOLD and (route != "A" or not 3 <= number <= 9):
             raise ValueError("outside full-hold scope")
+        if approval == MANUAL and route not in ("B", "C"):
+            raise ValueError("outside manual scope")
         currency, cap, hold = LIMITS[route]
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path, timeout=0)) as db, db:
@@ -105,7 +170,12 @@ class Ledger:
             db.execute("""CREATE TABLE IF NOT EXISTS attempts (
                 approval TEXT, route TEXT, sample INTEGER, currency TEXT, held INTEGER,
                 settled INTEGER, PRIMARY KEY (approval, route, sample))""")
-            if approval == FIRST_RETRY:
+            if approval == MANUAL:
+                db.execute("""CREATE TABLE IF NOT EXISTS checked_usage (
+                    route TEXT, sample INTEGER, inputs INTEGER, outputs INTEGER, PRIMARY KEY (route, sample))""")
+                if number != self._next_manual(db, route):
+                    raise ValueError("manual attempt unavailable")
+            elif approval == FIRST_RETRY:
                 if not self._first_retry_allowed(db):
                     raise ValueError("first retry unavailable")
             elif approval == ASR_CHECK:
@@ -123,10 +193,10 @@ class Ledger:
                 "COUNT(*), COALESCE(MAX(sample),0) FROM attempts WHERE route=? AND currency=?",
                 (route, currency),
             ).fetchone()
-            total = reserved if approval == FULL_HOLD else charged
+            total = reserved if approval in (FULL_HOLD, MANUAL) else charged
             if approval == FULL_HOLD and self._next_full_hold(db) != number:
                 raise ValueError("unexpected pilot history")
-            if count >= 10 or (approval != FIRST_RETRY and last + 1 != number) or total + hold > cap:
+            if count >= 10 or (approval not in (FIRST_RETRY, MANUAL) and last + 1 != number) or total + hold > cap:
                 raise ValueError("out of sequence or over budget")
             db.execute("INSERT INTO attempts VALUES (?,?,?,?,?,NULL)",
                        (approval, route, number, currency, hold))

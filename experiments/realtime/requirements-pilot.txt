@@ -1,0 +1,2 @@
+# Windows output-only PCM playback for the G1 manual trials.
+sounddevice==0.5.6

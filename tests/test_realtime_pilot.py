@@ -351,9 +351,12 @@ class MockCosyVoice:
     async def recv(self):
         if len(self.sent) == 1:
             event = "task-started"
+        elif not hasattr(self, "prefix"):
+            self.prefix = True
+            return bytes(480) + b"\x00"
         elif not hasattr(self, "output"):
             self.output = True
-            return b"\x00\x10" * 2400
+            return b"\x10" + b"\x00\x10" * 2399
         else:
             event = "task-finished"
         return json.dumps({"header": {"event": event, "task_id": self.task}})
@@ -397,11 +400,13 @@ def test_pilot_fastapi_and_three_stages_with_mock_transport(approved, monkeypatc
     assert all(stage["status"] == "ok" for stage in models.stages.values())
     assert all(stage["elapsed_ms"] >= 0 for stage in models.stages.values())
     assert report["trial"]["source"] == "player_estimate"
-    assert report["usage"]["tts_output_samples"] == 2400
-    assert report["leading_silence_ms"] == 0
-    assert report["player_start_ms"] == report["trial"]["play_ms"]
+    assert report["usage"]["tts_output_samples"] == 2640
+    assert report["leading_silence_ms"] == 10
+    assert report["player_start_ms"] + 10 == report["trial"]["play_ms"]
     tts = models.stages[pilot_a.TTS]
     assert 0 <= tts["ws_open_ms"] <= tts["task_ready_ms"] <= tts["first_chunk_ms"] <= tts["elapsed_ms"]
+    assert tts["first_chunk_ms"] <= tts["first_voiced_ms"] <= tts["elapsed_ms"]
+    assert tts["received_samples"] == 2640
     assert report["usage"][pilot_a.ASR + ".seconds"] == 2
     assert "private" not in json.dumps(report)
     assert "test-only" not in json.dumps(report)

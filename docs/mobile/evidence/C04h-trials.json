@@ -1,0 +1,67 @@
+[
+  {
+    "route": "A",
+    "source": "player_estimate",
+    "sample": 3,
+    "kind": "normal",
+    "status": "timeout",
+    "end_ms": 3100
+  },
+  {
+    "route": "A",
+    "source": "player_estimate",
+    "sample": 4,
+    "kind": "normal",
+    "status": "timeout",
+    "end_ms": 3500
+  },
+  {
+    "route": "A",
+    "source": "player_estimate",
+    "sample": 5,
+    "kind": "normal",
+    "status": "timeout",
+    "end_ms": 3380
+  },
+  {
+    "route": "A",
+    "source": "player_estimate",
+    "sample": 6,
+    "kind": "pause",
+    "status": "timeout",
+    "end_ms": 3360
+  },
+  {
+    "route": "A",
+    "source": "player_estimate",
+    "sample": 7,
+    "kind": "pause",
+    "status": "cancelled",
+    "end_ms": 3660,
+    "commit_ms": 1703,
+    "premature": false
+  },
+  {
+    "route": "A",
+    "source": "player_estimate",
+    "sample": 8,
+    "kind": "interrupt",
+    "status": "error",
+    "end_ms": 2420,
+    "commit_ms": 3125,
+    "rx_ms": 10969,
+    "play_ms": 11394,
+    "interrupt_ms": 11297,
+    "asr_ms": 2687.461,
+    "llm_ms": 994.723,
+    "tts_ms": 4156.662
+  },
+  {
+    "route": "A",
+    "source": "player_estimate",
+    "sample": 9,
+    "kind": "interrupt",
+    "status": "timeout",
+    "end_ms": 2160
+  }
+]

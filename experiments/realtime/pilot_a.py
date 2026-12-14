@@ -75,13 +75,20 @@ def http_timing(stats, *, clock=time.perf_counter):
     return trace
 
 
-def leading_silence_ms(pcm):
-    """10 ms windows on mono 24 kHz PCM16, using the input VAD's RMS threshold."""
-    for offset in range(0, len(pcm) - 479, 480):
+def _audible_offset(pcm, start=0):
+    for offset in range(start, len(pcm) - 479, 480):
         frame = struct.unpack_from("<240h", pcm, offset)
         if sum(x * x for x in frame) > 240 * (32768 * 0.016) ** 2:
             return offset // 48
-    raise ValueError("no audible output")
+    return None
+
+
+def leading_silence_ms(pcm):
+    """10 ms windows on mono 24 kHz PCM16, using the input VAD's RMS threshold."""
+    offset = _audible_offset(pcm)
+    if offset is None:
+        raise ValueError("no audible output")
+    return offset
 
 
 class DirectSocket(connect):
@@ -258,9 +265,14 @@ class PilotModels:
                     if isinstance(raw, bytes):
                         if not started or len(pcm) + len(raw) > 576000:
                             raise ValueError("unexpected TTS audio")
+                        elapsed = round((time.perf_counter() - opened) * 1000, 2)
                         if raw and not pcm:
-                            stats["first_chunk_ms"] = round((time.perf_counter() - opened) * 1000, 2)
+                            stats["first_chunk_ms"] = elapsed
+                        scan_from = len(pcm) // 480 * 480
                         pcm.extend(raw)
+                        stats["received_samples"] = len(pcm) // 2
+                        if "first_voiced_ms" not in stats and _audible_offset(pcm, scan_from) is not None:
+                            stats["first_voiced_ms"] = elapsed
                         continue
                     packet = json.loads(raw)
                     header = packet["header"]

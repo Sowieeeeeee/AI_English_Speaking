@@ -18,7 +18,8 @@ from backend.app.services.asr import valid_qwen_key
 
 from .measure import Trial
 from .pilot_budget import APPROVAL, FIRST_RETRY, FULL_HOLD, ROOT, Ledger, active
-from .pilot_samples import MS, PHRASES, baseline_commit_ms, verified_samples
+from .pilot_observation import interrupt, resume, send_frames
+from .pilot_samples import PHRASES, baseline_commit_ms, verified_samples
 from .qwen import QwenSession
 
 
@@ -70,7 +71,7 @@ def preflight(values, *, rates_verified=False):
     return blockers
 
 
-def play(pcm):
+def play(pcm, on_start=None):
     import winsound
 
     stream = io.BytesIO()
@@ -81,8 +82,16 @@ def play(pcm):
         audio.writeframes(pcm)
     wave_bytes = stream.getvalue()
     started = time.monotonic()
+    if on_start:
+        on_start(started)
     winsound.PlaySound(wave_bytes, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
     return started
+
+
+def stop_playback():
+    import winsound
+
+    winsound.PlaySound(None, 0)
 
 
 def words_match(case, text):
@@ -101,8 +110,9 @@ def first_turn(case, models, player):
     from backend.app.services.dialogue_turn import DialogueTurnService
 
     commit = baseline_commit_ms(case)
-    if case.number not in range(1, 7) or case.kind not in {"normal", "pause"} or commit != case.end_ms + 700:
-        raise ValueError("case requires a different playback observation")
+    early = case.number == 7 and case.kind == "pause" and commit == case.gap_start_ms + 700
+    if case.number not in range(1, 10) or not early and commit != case.end_ms + 700:
+        raise ValueError("unexpected commit point")
     with tempfile.TemporaryDirectory(prefix="g1-anonymous-") as scratch:
         store = SessionStore(Path(scratch))
         record = store.create("interview", "realtime", opening_reply="")
@@ -119,13 +129,15 @@ def first_turn(case, models, player):
             if ws.receive_json()["event"] != "ready":
                 raise ValueError("local WebSocket unavailable")
             origin = time.monotonic()
-            for ms in range(0, commit + 1, 20):
-                time.sleep(max(0, origin + ms / 1000 - time.monotonic()))
-                ws.send_bytes(case.pcm[ms * MS:(ms + 20) * MS])
+            send_frames(ws, case.pcm, origin, end_ms=commit + 20)
             sent = time.monotonic()
             models.deadline = min(opened + 29, origin + case.end_ms / 1000 + 10)
             ws.send_json({"type": "commit"})
-            for expected in ("turn_started", "transcription_final", "reply_text", "reply_audio"):
+            if ws.receive_json().get("event") != "turn_started":
+                raise ValueError("turn failed to start")
+            if early:
+                return resume(ws, case, commit, origin, sent)
+            for expected in ("transcription_final", "reply_text", "reply_audio"):
                 event = ws.receive_json()
                 if event.get("event") != expected or event.get("mock"):
                     raise ValueError("pilot stage failed")
@@ -142,17 +154,29 @@ def first_turn(case, models, player):
             silence = leading_silence_ms(pcm)
             if time.monotonic() + silence / 1000 >= models.deadline:
                 raise TimeoutError
-            started = player(pcm)
-            played = started + silence / 1000
+            observation = {}
+            status = "ok"
+            if case.kind == "interrupt":
+                if ws.receive_json().get("event") != "turn_complete":
+                    raise ValueError("incomplete reply")
+                observation = interrupt(ws, case, pcm, player, stop_playback, origin, silence)
+                player_ms = observation["player_start_ms"]
+                if "stopped_ms" not in observation:
+                    status = "error"
+            else:
+                player_ms = (player(pcm) - origin) * 1000
+            if origin + (player_ms + silence) / 1000 >= models.deadline:
+                status = "timeout"
             row = Trial(
-                route="A", source="player_estimate", sample=case.number, kind=case.kind, status="ok",
+                route="A", source="player_estimate", sample=case.number, kind=case.kind, status=status,
                 premature=False if case.kind == "pause" else None,
                 end_ms=case.end_ms, commit_ms=(sent - origin) * 1000,
-                rx_ms=(received - origin) * 1000, play_ms=(played - origin) * 1000,
+                rx_ms=(received - origin) * 1000, play_ms=player_ms + silence,
+                interrupt_ms=observation.pop("interrupt_ms", None), stopped_ms=observation.pop("stopped_ms", None),
                 **event["timings_ms"],
             )
             return {"trial": row.model_dump(exclude_none=True), "leading_silence_ms": silence,
-                    "player_start_ms": (started - origin) * 1000,
+                    "player_start_ms": player_ms, **observation,
                     "local_open_ms": (origin - opened) * 1000, "usage": models.usage}
 
 
@@ -170,7 +194,8 @@ def run(live=None, *, rates_verified=False, sample_number=1):
     if live not in (None, APPROVAL, FIRST_RETRY, FULL_HOLD):
         raise ValueError("unknown approval")
     retry = live == FIRST_RETRY
-    if type(sample_number) is not int or sample_number not in range(1, 7) or (retry and sample_number != 1):
+    eligible = range(1, 10) if live in (None, FULL_HOLD) else range(1, 7)
+    if type(sample_number) is not int or sample_number not in eligible or (retry and sample_number != 1):
         raise ValueError("unsupported pilot case")
     if not active():
         return {"approval": live or APPROVAL, "blockers": preflight({}), "attempts": 0}
@@ -184,10 +209,14 @@ def run(live=None, *, rates_verified=False, sample_number=1):
         blockers["A"].append("missing_workspace")
     if retry and not ledger.first_retry_allowed():
         blockers["A"].append("first_retry_unavailable")
+    result["a_attempts_used"] = ledger.attempts_used("A")
+    if result["a_attempts_used"] >= 10:
+        blockers["A"].append("attempt_limit_reached")
     for route in "ABC":
         if not _show_pending(ledger, result, route):
             continue
-        if route == "A" and (live == FULL_HOLD or not live and result["next_full_hold_sample"]):
+        if route == "A" and (live == FULL_HOLD or result["a_attempts_used"] >= 10
+                             or not live and result["next_full_hold_sample"]):
             continue
         if not (live == FIRST_RETRY and route == "A"):
             blockers[route].append("billing_review_required")
@@ -202,6 +231,7 @@ def run(live=None, *, rates_verified=False, sample_number=1):
     models = PilotModels(values["G1_DASHSCOPE_API_KEY"], workspace, 0)
     with ledger.dispatch_lock():
         ledger.reserve("A", sample.number, approval=live)
+        result["a_attempts_used"] = ledger.attempts_used("A")
         if live == FULL_HOLD:
             result["next_full_hold_sample"] = ledger.next_full_hold()
         _show_pending(ledger, result, "A")
@@ -230,7 +260,7 @@ def run(live=None, *, rates_verified=False, sample_number=1):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", choices=[APPROVAL, FIRST_RETRY, FULL_HOLD], help="submit one eligible A case")
-    parser.add_argument("--sample", type=int, choices=range(1, 7), default=1,
+    parser.add_argument("--sample", type=int, choices=range(1, 10), default=1,
                         help="A sample number, in sequence within the selected approval")
     parser.add_argument("--beijing-rates-verified", action="store_true",
                         help="account rates, taxes and caps were checked against G1")

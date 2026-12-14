@@ -45,7 +45,7 @@ node --test tests/realtime-benchmark.test.cjs
 
 北京专属地址格式为 `https://<业务空间ID>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`。将完整地址填在 Web 配置 `ASR_BASE_URL`，只将主机名第一个点之前的部分填入 `G1_DASHSCOPE_WORKSPACE_ID`。C 必须填写业务空间 ID。数字密钥 ID、把 URL 填到 Key 栏等错误会在发包前被拦截。B 优先读取 `G1_BOSON_API_KEY`，未填写时读取 `BosonAI_API_KEY`。本地预检不验证账号权限。
 
-仅在账号计价、税费、额度和有效期都已核实后，执行者可使用 `--live G1-01 --beijing-rates-verified --sample N` 选择 A 的下一个试次。默认无请求。当前支持编号 1–6，每次执行只允许一例。其余用例需要单独观测提前出声和插话。执行时先校验[冻结样本](pilot-v1.json)，在 `.g1-pilot/ledger.sqlite` 预留费用，走本机进程内的 FastAPI WebSocket 和独立临时会话。合成回复成功后会在本机播放一次。播放器调用时间仅为估算。B、C 未开放联网。
+**A 已用完 G1-01 的 10 个名额，不再外发。** 以下记录历史入口的行为。原 `--live G1-01 --beijing-rates-verified --sample N` 只支持编号 1–6。每次只允许一例。执行时先校验[冻结样本](pilot-v1.json)，在 `.g1-pilot/ledger.sqlite` 预留费用，走本机进程内的 FastAPI WebSocket 和独立临时会话。合成回复成功后会在本机播放一次。播放器调用时间仅为估算。B、C 未开放联网。
 
 [首例](../../docs/mobile/evidence/C04d-first-attempt.md)返回 HTTP 400，[一次性重试](../../docs/mobile/evidence/C04e-first-retry.md)已执行并超时。`G1-01-R1` 只允许在账本中仅有 A 首例原始预留时重试 A 第 1 例，使用北京通用域名。两笔分别按 `G1-01` 与 `G1-01-R1` 核账，共用同一路预算和名额。常规试次仍按样本编号顺序执行。
 
@@ -54,3 +54,7 @@ node --test tests/realtime-benchmark.test.cjs
 补充授权 `--live G1-01-A --beijing-rates-verified --sample N` 仅允许 A 从原三笔记录继续，每次完整计入 0.10 元，无须等待账单。预检中的 `next_full_hold_sample` 仅表示账本允许的下一编号，还需确认有效期、当前入口的样本支持和配置。账本不可删除或重置。`ledger.lock` 在执行期间阻止并发，进程异常退出后须先核实进程和预留记录。B、C 仍禁用。
 
 [分段记录](../../docs/mobile/evidence/C04g-latency.md)分别记录本地证书初始化、HTTP 建连、TLS 握手、写请求和等待响应头。语音合成的建连、任务就绪和首包均相对合成开始，不能相加。转写在内存里与冻结原文做忽略标点和大小写的逐词核对，仅输出布尔值。以 10 ms 窗口、RMS 0.016 估算输出音频开头的静音，播放器调用时间加上这段静音才是估算首声。启动播放器前即超时的试次不得计入首声分布。
+
+第 7–9 条只在 `G1-01-A` 下观测。第 7 条提前提交后按冻结时间送入续说，第 8、9 条在播放器启动后 300、750 ms 送入插话。都不发第二次 `commit`。只有收到停止事件、插话时已有声音且播放器提前结束，才计入有效停播。自然播完的时间不算停播耗时。`a_attempts_used` 达到 10 后预检返回 `attempt_limit_reached`，第 10 条附和缺测。
+
+[第 3–9 条的原始计时字段](../../docs/mobile/evidence/C04h-trials.json)可按[小样报告](../../docs/mobile/evidence/C04h-pilot.md)中的命令离线复算。复算按完整用例判定成功。模型返回语音但插话未停播时，保留播放时间并标记 `error`。

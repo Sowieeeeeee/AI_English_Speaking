@@ -83,6 +83,12 @@ class Ledger:
         with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             return self._next_full_hold(db)
 
+    def attempts_used(self, route):
+        if not self.path.is_file():
+            return 0
+        with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            return db.execute("SELECT COUNT(*) FROM attempts WHERE route=?", (route,)).fetchone()[0]
+
     def reserve(self, route: str, number: int, now=None, *, approval=APPROVAL):
         if not active(now) or type(number) is not int or not 1 <= number <= 10:
             raise ValueError("outside pilot window or count")

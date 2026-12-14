@@ -1,4 +1,4 @@
-"""G1-02 only: one fresh Higgs semantic-VAD connection per frozen stimulus."""
+"""Higgs semantic VAD. One fresh connection per explicitly requested stimulus."""
 
 import argparse
 import asyncio
@@ -12,7 +12,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from .higgs import HiggsSession
 from .pilot import preflight, settings
 from .pilot_a import DirectSocket, safe_code
-from .pilot_budget import Ledger, NATURAL, NATURAL_CASES, ROOT, natural_active
+from .pilot_budget import Ledger, NATURAL, NATURAL_CASES, REPEAT, ROOT, natural_active
 from .pilot_manual import elapsed, measured_usage, validate_session
 from .pilot_player import StreamPlayer
 from .pilot_samples import FRAME, MS, PROMPT, verified_samples
@@ -258,6 +258,9 @@ async def measure(case, key, player, report):
 
 
 def run(number=None, live=None):
+    if live == REPEAT:
+        from .pilot_repeat import run_repeat
+        return run_repeat("B", "semantic", number, live=live)
     if live not in (None, NATURAL) or live and number not in NATURAL_CASES:
         raise ValueError("invalid pilot request")
     result = {"approval": NATURAL, "route": "B", "sample": number, "attempts": 0}
@@ -294,16 +297,21 @@ def run(number=None, live=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", choices=[NATURAL])
+    parser.add_argument("--live", choices=[NATURAL, REPEAT])
     parser.add_argument("--sample", type=int, choices=NATURAL_CASES)
     args = parser.parse_args()
     logging.disable(logging.CRITICAL)
     try:
-        result = run(args.sample, args.live)
+        if args.live is None:
+            from .pilot_repeat import run_repeat
+            result = run_repeat("B", "semantic", args.sample or NATURAL_CASES[0])
+        else:
+            result = run(args.sample, args.live)
     except Exception:
         parser.exit(2, "pilot unavailable, verify local approvals and prerequisites\n")
     print(json.dumps(result, indent=2))
-    if args.live and result.get("status") not in {"ok", "continued", "stopped"}:
+    if args.live and (result.get("status") not in {"ok", "continued", "stopped"}
+                      or not result.get("usage_checked", True)):
         raise SystemExit(2)
 
 

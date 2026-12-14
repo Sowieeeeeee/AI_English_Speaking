@@ -7,6 +7,7 @@ import time
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from .higgs import HiggsSession
+from .local_turn import chunks_until_end, classify, observe_interruption, wait_until
 from .pilot_a import DirectSocket, safe_code
 from .pilot_budget import MANUAL, Ledger, active
 from .pilot_player import StreamPlayer
@@ -77,7 +78,7 @@ def measured_usage(response):
     return result
 
 
-async def manual_turn(ws, session, outbox, case, player, report):
+async def manual_turn(ws, session, outbox, case, player, report, *, local=False):
     epoch = session.connect()
     origin = None
 
@@ -92,6 +93,10 @@ async def manual_turn(ws, session, outbox, case, player, report):
                     config["audio"]["input"]["transcription"] = None
                 else:
                     config["max_tokens"] = 256
+            elif frame["type"] == "response.cancel":
+                report["cancel_sent"] = True
+            elif frame["type"] == "conversation.item.truncate":
+                report["truncate_ms"] = frame["audio_end_ms"]
             await ws.send(json.dumps(frame))
 
     async def receive():
@@ -108,6 +113,7 @@ async def manual_turn(ws, session, outbox, case, player, report):
             raise ValueError("unsolicited reply")
         at_ms = elapsed(origin) if origin is not None else 0
         event = session.receive(epoch, message, at_ms)
+        report["responses"] = len(session.responses)
         if len(session.responses) > 1:
             raise ValueError("unexpected second response")
         if kind == "response.done":
@@ -127,16 +133,18 @@ async def manual_turn(ws, session, outbox, case, player, report):
         await flush()
 
     report["phase"] = "audio_input"
-    audio = case.pcm[:case.end_ms * MS]
-    if not 0 < len(audio) <= 12000 * MS:
+    if not 0 < case.end_ms <= 12000:
         raise ValueError("invalid duration")
     origin = time.perf_counter()
-    report["input_ms"] = case.end_ms
-    for offset in range(0, len(audio), 100 * MS):
-        chunk = audio[offset:offset + 100 * MS]
-        target = origin + (offset + len(chunk)) / (MS * 1000)
-        while (remaining := target - time.perf_counter()) > 0:
-            await asyncio.sleep(remaining)
+    report["input_ms"] = 0
+    if local:
+        chunks = chunks_until_end(case.pcm)
+    else:
+        audio = case.pcm[:case.end_ms * MS]
+        chunks = (audio[offset:offset + 100 * MS] for offset in range(0, len(audio), 100 * MS))
+    for chunk in chunks:
+        report["input_ms"] += len(chunk) // MS
+        await wait_until(origin + report["input_ms"] / 1000)
         session.append(chunk)
         await flush()
 
@@ -157,6 +165,19 @@ async def manual_turn(ws, session, outbox, case, player, report):
         report["requested"] = True
         await ws.send(json.dumps(create))
 
+    if local and case.intervention:
+        try:
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(observe_interruption(case, player, session, flush, report))
+                await receive_audio(receive, session, player, report, origin, deadline)
+        except ExceptionGroup as errors:
+            raise errors.exceptions[0]
+    else:
+        await receive_audio(receive, session, player, report, origin, deadline)
+    return origin
+
+
+async def receive_audio(receive, session, player, report, origin, deadline):
     while True:
         # Check the first-voice deadline even when no more events arrive.
         if player.first_voice is None:
@@ -181,14 +202,17 @@ async def manual_turn(ws, session, outbox, case, player, report):
             report.setdefault("rx_ms", playback.rx_ms)
             player.feed(playback.audio[len(player.audio):])
             report["phase"] = "audio_output"
-        elif event == "completed":
+        elif event == "completed" or ("halt_ms" in report and message["type"] == "response.done"):
+            if message["response"]["status"] not in {"completed", "cancelled"}:
+                raise ValueError("unexpected response status")
+            report["response_status"] = message["response"]["status"]
             report["done_ms"] = elapsed(origin)
             player.finished = True
             report["phase"] = "playback"
-            return origin
+            return
 
 
-async def measure(route, case, values, player, report):
+async def measure(route, case, values, player, report, *, local=False):
     outbox = []
     if route == "B":
         session = HiggsSession(outbox.append, manual=True)
@@ -207,7 +231,7 @@ async def measure(route, case, values, player, report):
             async with DirectSocket(endpoint, proxy=None, additional_headers={"Authorization": "Bearer " + key},
                                     open_timeout=10, close_timeout=0.25, max_size=1048576, max_queue=4) as ws:
                 report["open_ms"] = elapsed(start)
-                origin = await manual_turn(ws, session, outbox, case, player, report)
+                origin = await manual_turn(ws, session, outbox, case, player, report, local=local)
     except InvalidStatus as exc:
         report["http_status"] = exc.response.status_code
         report["status"] = "rejected"
@@ -220,7 +244,10 @@ async def measure(route, case, values, player, report):
     finally:
         report["connection_ms"] = elapsed(start)
     report["ready_ms"] = round((origin - start) * 1000, 2)
-    await player.drain()
+    if "halt_ms" not in report:
+        await player.drain()
+    if local:
+        report.update(player.gain_times)
     report["output_ms"] = round(len(player.audio) / 48, 2)
     report["starved_ms"] = round(player.starved / 24, 2)
     report["underflows"] = player.underflows
@@ -230,7 +257,9 @@ async def measure(route, case, values, player, report):
     report["write_ms"] = round((player.first_write - origin) * 1000, 2)
     report["play_ms"] = round((player.first_voice - origin) * 1000, 2)
     report["first_voice_ms"] = round(report["play_ms"] - case.end_ms, 2)
-    report["status"] = "ok" if 0 <= report["first_voice_ms"] < 10000 else "timeout"
+    report["status"] = classify(case, report) if local else "ok"
+    if report["first_voice_ms"] >= 10000 or (not local and report["first_voice_ms"] < 0):
+        report["status"] = "timeout"
     report["phase"] = "done"
 
 

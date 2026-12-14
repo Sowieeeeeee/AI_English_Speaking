@@ -35,7 +35,7 @@ node --test tests/realtime-benchmark.test.cjs
 
 ## G1 专用检查和单次执行
 
-先读[审批单](../../docs/mobile/G1-PILOT.md)和[准入记录](../../docs/mobile/evidence/C04c-preflight.md)。本次使用 Windows、Python 3.12、PowerShell 7、Microsoft Zira Desktop。下列命令只检查状态，不会发包。
+当前预检使用 [G1-03](../../docs/mobile/G1-REPEAT.md)。Windows、Python 3.12、PowerShell 7、Microsoft Zira Desktop。下面的命令只检查配置，不发包。
 
 ```powershell
 .\.venv\Scripts\python.exe -m experiments.realtime.pilot
@@ -45,7 +45,24 @@ node --test tests/realtime-benchmark.test.cjs
 
 北京专属地址格式为 `https://<业务空间ID>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`。将完整地址填在 Web 配置 `ASR_BASE_URL`，只将主机名第一个点之前的部分填入 `G1_DASHSCOPE_WORKSPACE_ID`。C 必须填写业务空间 ID。数字密钥 ID、把 URL 填到 Key 栏等错误会在发包前被拦截。B 优先读取 `G1_BOSON_API_KEY`，未填写时读取 `BosonAI_API_KEY`。本地预检不验证账号权限。
 
-**A 已用完 G1-01 的 10 个名额，不再外发。** 以下记录历史入口的行为。原 `--live G1-01 --beijing-rates-verified --sample N` 只支持编号 1–6。每次只允许一例。执行时先校验[冻结样本](pilot-v1.json)，在 `.g1-pilot/ledger.sqlite` 预留费用，走本机进程内的 FastAPI WebSocket 和独立临时会话。合成回复成功后会在本机播放一次。播放器调用时间仅为估算。B、C 的手动试次另见下文。
+### G1-03 可重复小样
+
+以下命令默认只预检。明确加上 `--live G1-03` 才会按当前授权发送该样本一次，可能产生费用。A 和 C 另需 `--beijing-rates-verified`。授权到期后返回 `outside_approval_window`，不会读取密钥或发送数据。
+
+```powershell
+.\.venv\Scripts\python.exe -m experiments.realtime.pilot --route B --mode local --sample 7
+.\.venv\Scripts\python.exe -m experiments.realtime.pilot --route B --mode pause --sample 9
+.\.venv\Scripts\python.exe -m experiments.realtime.pilot --route C --mode local --sample 7 --beijing-rates-verified
+.\.venv\Scripts\python.exe -m experiments.realtime.pilot_natural --sample 6
+```
+
+- A 的 `web` 模式使用原 Web 流程，样本 1–9。B、C 默认 `manual`，在标注句尾提交。两路均支持 `local`，按实际到达的 20 ms 帧决定提交时机，插话只在本地触发音量控制，不送第二段到模型。手动和本地模式支持样本 1–10。
+- B 的 `semantic` 模式仍用服务端自动判停，限样本 2、6、7、8、9、10，等价于 `pilot_natural` 入口。`buffered` 和 `pause` 都采用本地判停及 400 ms 起播缓冲，分别降低音量和暂停，只用于第 8–10 条的对比。[结果与限制](../../docs/mobile/evidence/C04k-local.md)注明了首声代价和附和误停。
+- [新入口](pilot_repeat.py)每次在原 SQLite 文件的 `repeat_attempts` 表写独立序号。同一条可多次执行，无累计次数上限。先预留再连接，异常退出仍保留记录。输出状态与用量，不保存原始对话。`intervention_unverified` 表示无法确认播放重叠，`paused_then_resumed` 表示附和导致暂停后恢复，均不算通过。`attempts` 是本次命令发起的试次数。
+
+### G1-01 与 G1-02 历史入口
+
+先前批次已结束。以下次数和账本状态仅指当时的授权。G1-01 的 A 使用 10 个名额，原 `--live G1-01 --beijing-rates-verified --sample N` 只支持编号 1–6。每次校验[冻结样本](pilot-v1.json)，在 `.g1-pilot/ledger.sqlite` 预留，使用本机进程内的 FastAPI 和独立临时会话。
 
 [首例](../../docs/mobile/evidence/C04d-first-attempt.md)返回 HTTP 400，[一次性重试](../../docs/mobile/evidence/C04e-first-retry.md)已执行并超时。`G1-01-R1` 只允许在账本中仅有 A 首例原始预留时重试 A 第 1 例，使用北京通用域名。两笔分别按 `G1-01` 与 `G1-01-R1` 核账，共用同一路预算和名额。常规试次仍按样本编号顺序执行。
 
@@ -61,14 +78,14 @@ node --test tests/realtime-benchmark.test.cjs
 
 ## B、C 手动单轮
 
-[补充授权](../../docs/mobile/G1-PILOT.md)只适用于这批冻结合成英语。`--route B` 和 `--route C` 使用独立手动模式。省略路线时沿用 A 的原预检，其中 B、C 的限制针对自动模式。以下命令只读配置和账本，不打开声卡或连接供应商。
+[原补充授权](../../docs/mobile/G1-PILOT.md)使用冻结合成英语。以下命令现在按 G1-03 预检手动模式，不打开声卡或连接供应商。
 
 ```powershell
 .\.venv\Scripts\python.exe -m experiments.realtime.pilot --route B
 .\.venv\Scripts\python.exe -m experiments.realtime.pilot --route C --beijing-rates-verified
 ```
 
-本批预检均应显示 `attempt_limit_reached`，授权到期后优先显示 `outside_approval_window`。B 已占用 10 个名额，C 已用完获准的 1 次。请勿在另一工作副本重跑。真实实验曾显式指定 `--live G1-01-BC`、路线和样本序号。实验虚拟环境额外安装 [sounddevice](requirements-pilot.txt)，仅使用默认音频输出。离线测试不需要声卡。
+G1-01-BC 执行结束时显示 `attempt_limit_reached`。B 已占用 10 个名额，C 已用完获准的 1 次。请勿在另一工作副本重跑。真实实验曾显式指定 `--live G1-01-BC`、路线和样本序号。实验虚拟环境额外安装 [sounddevice](requirements-pilot.txt)，仅使用默认音频输出。离线测试不需要声卡。
 
 [实验入口](pilot_manual.py)固定官方端点，检查手动配置、模型、采样率和输出限制，按标注时间送入首句。等待一次缓冲提交确认，才发一次创建回复。没有探活、重发或续连。只有完成且用量在范围内才能继续。仅配置阶段停止的记录可在人工核实未发送音频和生成请求后用 `acknowledge_unsent` 留痕，不返还名额或推测费用。缺失实际回复用量时禁止继续。C 选择 B 首个通过用量检查的相同样本。
 
@@ -83,6 +100,6 @@ node --test tests/realtime-benchmark.test.cjs
 .\.venv\Scripts\python.exe -m pytest -q tests/test_realtime_natural.py
 ```
 
-原开发机预检显示 `attempt_limit_reached`，过期后显示 `outside_approval_window`。本批使用同一账本的独立 `natural_attempts` 表，依次预留第 2、6、7、8、9、10 条。每条握手前全额保留 0.05 美元，失败和提前结束也占用名额。授权不随代码副本转移。
+G1-02 结束时预检显示 `attempt_limit_reached`，过期后显示 `outside_approval_window`。本批使用同一账本的独立 `natural_attempts` 表，依次预留第 2、6、7、8、9、10 条。每条握手前全额保留 0.05 美元，失败和提前结束也占用名额。授权不随代码副本转移。
 
 [实验入口](pilot_natural.py)校验语义判停、模型、输入输出格式和输出上限，不主动提交或创建回复。每 20 ms 输入一帧，等待判停和插话时填入静音。收到新的语音开始事件时停止播放，按回调估算的已播采样数截断。即使先收到取消也保留必要的截断信息。第二个不同回复出现就断开。未确认插话时有音频排队的样本不算有效打断。首声提前、误停和普通回复取消均单列，见[实测报告](../../docs/mobile/evidence/C04j-natural.md)。

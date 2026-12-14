@@ -17,7 +17,7 @@ from dotenv import dotenv_values
 from backend.app.services.asr import valid_qwen_key
 
 from .measure import Trial
-from .pilot_budget import APPROVAL, FIRST_RETRY, FULL_HOLD, MANUAL, ROOT, Ledger, active
+from .pilot_budget import APPROVAL, FIRST_RETRY, FULL_HOLD, MANUAL, REPEAT, ROOT, Ledger, active
 from .pilot_observation import interrupt, resume, send_frames
 from .pilot_samples import PHRASES, baseline_commit_ms, verified_samples
 from .qwen import QwenSession
@@ -193,6 +193,9 @@ def _show_pending(ledger, result, route):
 
 
 def run(live=None, *, rates_verified=False, sample_number=1, route="A"):
+    if live == REPEAT:
+        from .pilot_repeat import run_repeat
+        return run_repeat(route, None, sample_number, live=live, rates_verified=rates_verified)
     if route in ("B", "C"):
         from .pilot_manual import run_manual
 
@@ -249,42 +252,55 @@ def run(live=None, *, rates_verified=False, sample_number=1, route="A"):
         result["attempts"] = 1
         result["sample"] = sample.number
         result["billing_review_required"] = live != FULL_HOLD
-        try:
-            result.update(first_turn(sample, models, play))
-        except TimeoutError:
-            result["status"] = "timeout"
-        except Exception:
-            timed_out = any(stage["status"] == "timeout" for stage in models.stages.values())
-            result["status"] = "timeout" if timed_out else "stopped"
-        if "status" in result:
-            failure = "timeout" if result["status"] == "timeout" else "error"
-            result["trial"] = Trial(route="A", source="player_estimate", sample=sample.number,
-                                    kind=sample.kind, status=failure, end_ms=sample.end_ms).model_dump(
-                                        exclude_none=True)
+        record_web_turn(sample, models, result)
+    return result
+
+
+def record_web_turn(sample, models, result):
+    try:
+        result.update(first_turn(sample, models, play))
+    except TimeoutError:
+        result["status"] = "timeout"
+    except Exception:
+        timed_out = any(stage["status"] == "timeout" for stage in models.stages.values())
+        result["status"] = "timeout" if timed_out else "stopped"
+    if "status" in result:
+        failure = "timeout" if result["status"] == "timeout" else "error"
+        result["trial"] = Trial(route="A", source="player_estimate", sample=sample.number,
+                                kind=sample.kind, status=failure, end_ms=sample.end_ms).model_dump(
+                                    exclude_none=True)
     result["usage"] = models.usage
     result["tls_setup_ms"] = models.tls_setup_ms
     result["stages"] = models.stages
     result["stages_attempted"] = len(models.calls)
-    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--route", choices=["A", "B", "C"], default="A", help="B/C run in manual mode only")
-    parser.add_argument("--live", choices=[APPROVAL, FIRST_RETRY, FULL_HOLD, MANUAL], help="submit one case")
-    parser.add_argument("--sample", type=int, choices=range(1, 11), default=1,
-                        help="sample number, in sequence within the selected approval")
+    parser.add_argument("--route", choices=["A", "B", "C"], default="A")
+    parser.add_argument("--mode", choices=["web", "manual", "local", "semantic", "buffered", "pause"],
+                        help="G1-03 only")
+    parser.add_argument("--live", choices=[APPROVAL, FIRST_RETRY, FULL_HOLD, MANUAL, REPEAT], help="submit one case")
+    parser.add_argument("--sample", type=int, choices=range(1, 11), default=1)
     parser.add_argument("--beijing-rates-verified", action="store_true",
                         help="account rates, taxes and caps were checked against G1")
     args = parser.parse_args()
     logging.disable(logging.CRITICAL)
     try:
-        result = run(args.live, rates_verified=args.beijing_rates_verified, sample_number=args.sample,
-                     route=args.route)
+        if args.live in (None, REPEAT):
+            from .pilot_repeat import run_repeat
+            result = run_repeat(args.route, args.mode, args.sample, live=args.live,
+                                rates_verified=args.beijing_rates_verified)
+        elif args.mode:
+            parser.error("--mode requires G1-03")
+        else:
+            result = run(args.live, rates_verified=args.beijing_rates_verified, sample_number=args.sample,
+                         route=args.route)
     except Exception:
         parser.exit(2, "pilot stopped, check approval, samples, settings and outstanding holds\n")
     print(json.dumps(result, indent=2))
-    if args.live and (result.get("trial", result).get("status") != "ok" or not result.get("usage_checked", True)):
+    if args.live and (result.get("trial", result).get("status") not in {"ok", "continued", "stopped"}
+                      or not result.get("usage_checked", True)):
         raise SystemExit(2)
 
 

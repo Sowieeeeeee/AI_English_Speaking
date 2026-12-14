@@ -1,0 +1,170 @@
+"""G1 preflight by default. The only live dispatch is the first A billing probe."""
+
+import argparse
+import base64
+import io
+import json
+import logging
+import os
+import tempfile
+import time
+import wave
+from pathlib import Path
+
+from dotenv import dotenv_values
+
+from .measure import Trial
+from .pilot_budget import APPROVAL, ROOT, Ledger, active
+from .pilot_samples import MS, baseline_commit_ms, verified_samples
+from .qwen import QwenSession
+
+
+def settings():
+    env = ROOT / ".env"
+    local = dotenv_values(env, interpolate=False) if env.is_file() else {}
+    return {name: (os.environ.get(name) or local.get(name) or "").strip() for name in (
+        "G1_DASHSCOPE_API_KEY", "G1_DASHSCOPE_WORKSPACE_ID", "G1_BOSON_API_KEY",
+    )}
+
+
+def preflight(values, *, rates_verified=False):
+    if not active():
+        return {route: ["outside_approval_window"] for route in "ABC"}
+    blockers = {
+        "A": [],
+        "B": ["processing_region_unconfirmed", "cost_ceiling_unverified"],
+        "C": ["single_response_ceiling_unverified"],
+    }
+    if not values.get("G1_DASHSCOPE_API_KEY"):
+        for route in "AC":
+            blockers[route].append("missing_beijing_test_key")
+    if not rates_verified:
+        for route in "AC":
+            blockers[route].append("account_rate_unverified")
+    workspace = values.get("G1_DASHSCOPE_WORKSPACE_ID")
+    if not workspace:
+        blockers["C"].append("missing_workspace")
+    else:
+        try:
+            QwenSession.endpoint(workspace)
+        except ValueError:
+            for route in "AC":
+                blockers[route].append("invalid_workspace")
+    if not values.get("G1_BOSON_API_KEY"):
+        blockers["B"].append("missing_test_key")
+    return blockers
+
+
+def play(pcm):
+    import winsound
+
+    stream = io.BytesIO()
+    with wave.open(stream, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(24000)
+        audio.writeframes(pcm)
+    wave_bytes = stream.getvalue()
+    started = time.monotonic()
+    winsound.PlaySound(wave_bytes, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+    return started
+
+
+def first_turn(case, models, player):
+    """Run the Web socket handler in-process with a disposable, isolated session."""
+    from fastapi import FastAPI, WebSocket
+    from fastapi.testclient import TestClient
+
+    from backend.app.api.realtime import serve_dialogue
+    from backend.app.core.session_store import SessionStore
+    from backend.app.services.dialogue_turn import DialogueTurnService
+
+    commit = baseline_commit_ms(case)
+    if case.number != 1 or case.kind != "normal" or commit != case.end_ms + 700:
+        raise ValueError("unexpected first case")
+    with tempfile.TemporaryDirectory(prefix="g1-anonymous-") as scratch:
+        store = SessionStore(Path(scratch))
+        record = store.create("interview", "realtime", opening_reply="")
+        turns = DialogueTurnService(store, models)
+        app = FastAPI()
+
+        @app.websocket("/turn")
+        async def observe(socket: WebSocket):
+            await serve_dialogue(socket, record.session_id, store, turns)
+
+        opened = time.monotonic()
+        with TestClient(app) as client, client.websocket_connect("/turn?benchmark=1") as ws:
+            if ws.receive_json()["event"] != "ready":
+                raise ValueError("local WebSocket unavailable")
+            origin = time.monotonic()
+            for ms in range(0, commit + 1, 20):
+                time.sleep(max(0, origin + ms / 1000 - time.monotonic()))
+                ws.send_bytes(case.pcm[ms * MS:(ms + 20) * MS])
+            sent = time.monotonic()
+            models.deadline = min(opened + 29, origin + case.end_ms / 1000 + 10)
+            ws.send_json({"type": "commit"})
+            for expected in ("turn_started", "transcription_final", "reply_text", "reply_audio"):
+                event = ws.receive_json()
+                if event.get("event") != expected or event.get("mock"):
+                    raise ValueError("pilot stage failed")
+            received = time.monotonic()
+            pcm = base64.b64decode(event["audio_base64"], validate=True)
+            if not pcm or event["mime"] != "audio/pcm" or len(pcm) > 576000:
+                raise ValueError("missing or oversized audio")
+            if time.monotonic() >= models.deadline:
+                raise TimeoutError
+            played = player(pcm)
+            row = Trial(
+                route="A", source="player_estimate", sample=1, kind="normal", status="ok",
+                end_ms=case.end_ms, commit_ms=(sent - origin) * 1000,
+                rx_ms=(received - origin) * 1000, play_ms=(played - origin) * 1000,
+                **event["timings_ms"],
+            )
+            return {"trial": row.model_dump(exclude_none=True),
+                    "local_open_ms": (origin - opened) * 1000, "usage": models.usage}
+
+
+def run(live=None, *, rates_verified=False):
+    if live not in (None, APPROVAL):
+        raise ValueError("unknown approval")
+    if not active():
+        return {"approval": APPROVAL, "blockers": preflight({}), "attempts": 0}
+    values = settings()
+    blockers = preflight(values, rates_verified=rates_verified)
+    result = {"approval": APPROVAL, "blockers": blockers, "attempts": 0}
+    if not live or blockers["A"]:
+        return result
+    from .pilot_a import PilotModels
+
+    sample = verified_samples()[0]
+    models = PilotModels(values["G1_DASHSCOPE_API_KEY"], values["G1_DASHSCOPE_WORKSPACE_ID"], 0)
+    ledger = Ledger(ROOT / ".g1-pilot" / "ledger.sqlite")
+    ledger.reserve("A", sample.number)
+    result["attempts"] = 1
+    result["billing_review_required"] = True
+    try:
+        result.update(first_turn(sample, models, play))
+    except Exception:
+        result["status"] = "stopped"
+    result["stages_attempted"] = len(models.calls)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--live", choices=[APPROVAL], help="submit only the first eligible A case")
+    parser.add_argument("--beijing-rates-verified", action="store_true",
+                        help="account rates, taxes and caps were checked against G1")
+    args = parser.parse_args()
+    logging.disable(logging.CRITICAL)
+    try:
+        result = run(args.live, rates_verified=args.beijing_rates_verified)
+    except Exception:
+        parser.exit(2, "pilot stopped, check approval, samples, settings and outstanding holds\n")
+    print(json.dumps(result, indent=2))
+    if args.live and "trial" not in result:
+        raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    main()

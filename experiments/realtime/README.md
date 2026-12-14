@@ -2,7 +2,7 @@
 
 [开发方案](../../docs/mobile/PLAN.md) · [验收与指标定义](../../docs/mobile/ACCEPTANCE.md#d1) · [授权记录](../../docs/mobile/TRACKER.md#approvals)
 
-在仓库根目录运行。实验命令不读取 .env、模型凭证或个人会话，不打开麦克风，不提供联网模式。需要项目的 Python 环境和 Node.js。Windows PowerShell 示例见下。
+在仓库根目录运行。以下离线命令不读取模型凭证或个人会话，不打开麦克风。需要项目的 Python 环境和 Node.js。仅[独立 G1 入口](#g1)具备显式联网选项。Windows PowerShell 示例见下。
 
 ```powershell
 .\.venv\Scripts\python.exe -m experiments.realtime --simulate 10
@@ -30,3 +30,17 @@ node --test tests/realtime-benchmark.test.cjs
 默认页面和 WebSocket 均关闭测量。仅在已获准的测试会话用 `?benchmark=1` 打开页面，实时模式才会向原连接请求阶段耗时。`window.VoiceBenchmark.report()` 返回本页最近 100 个已结束的普通话轮快照。观测器不上传、不持久化。原应用自身的音频传送、文字存储、使用真实配置时的计费行为仍然存在，勿用此开关代替隔离测试。浏览器调试接口只提供普通话轮估算，不能代替标注停顿或打断实验。
 
 音量阈值 0.016、最短语音 300 ms、静音 700 ms 保持原值。页面以第一帧静音回调近似句尾，接收完整音频后，以 Web Audio 的 `start` 或媒体元素 `playing` 近似出声。音频设备排队、帧内偏移和首部静音会带来偏差。空音频、模拟回复、断线、取消和超时不算成功样本。浏览器合成兜底不计入模型首声。可在 [配置](../../backend/app/config.py) 核对默认识别 qwen3-asr-flash、对话回退 qwen-turbo、合成 cosyvoice-v3-flash。当前离线测试仅跑模拟模型。
+
+<a id="g1"></a>
+
+## G1 专用检查和首例
+
+先读[审批单](../../docs/mobile/G1-PILOT.md)和[准入记录](../../docs/mobile/evidence/C04c-preflight.md)。本次使用 Windows、Python 3.12、PowerShell 7、Microsoft Zira Desktop。下列命令只检查状态，不会发包。
+
+```powershell
+.\.venv\Scripts\python.exe -m experiments.realtime.pilot
+```
+
+实验只从本机进程或项目根已忽略的 `.env` 读取专用设置。A 使用 `G1_DASHSCOPE_API_KEY`，如使用北京专属业务空间域名，设置 `G1_DASHSCOPE_WORKSPACE_ID`，C 必须提供该 ID。B 用 `G1_BOSON_API_KEY`，地域和硬限额未确认前无需配置。不复用 Web 原有 Key。请勿在命令行参数、聊天、截图、日志或 Git 中放入明文。测试结束撤销专用凭证。
+
+仅在账号计价、税费、额度和有效期都已核实后，执行者可使用 `--live G1-01 --beijing-rates-verified` 发起 A 首例。默认无请求。执行时先校验[冻结样本](pilot-v1.json)，在 `.g1-pilot/ledger.sqlite` 预留费用，走本机进程内的 FastAPI WebSocket 和独立临时会话。全程只提交第 1 条合成语音，不读真实会话。合成回复成功后会在本机播放一次。播放器调用时间仅为估算。状态码 2 表示未完成，检查脱敏状态并核账，勿删除账本或重发。首例之后需核账再继续。B、C 未开放联网。

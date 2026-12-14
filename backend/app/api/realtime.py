@@ -8,9 +8,10 @@ from contextlib import suppress
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from backend.app.core.session_store import SessionEnded, SessionNotFound, session_store
+from backend.app.core.session_store import SessionEnded, SessionNotFound, SessionStore, session_store
 from backend.app.services.dialogue_models import Reply, Transcription
 from backend.app.services.dialogue_turn import (
+    DialogueTurnService,
     ModelStageError,
     TurnSuperseded,
     dialogue_turns,
@@ -38,6 +39,12 @@ async def _send(websocket: WebSocket, event: str, **payload: object) -> None:
 
 @router.websocket("/{session_id}")
 async def realtime_dialogue(websocket: WebSocket, session_id: str) -> None:
+    await serve_dialogue(websocket, session_id, session_store, dialogue_turns)
+
+
+async def serve_dialogue(
+    websocket: WebSocket, session_id: str, sessions: SessionStore, turns: DialogueTurnService
+) -> None:
     """Prototype duplex transport.
 
     The browser keeps the microphone open and sends PCM chunks. A client
@@ -47,7 +54,7 @@ async def realtime_dialogue(websocket: WebSocket, session_id: str) -> None:
     """
     await websocket.accept()
     try:
-        session_store.require_active(session_id)
+        sessions.require_active(session_id)
     except (SessionNotFound, SessionEnded):
         await _send(websocket, "error", code="session_unavailable")
         await websocket.close(code=1008)
@@ -83,7 +90,7 @@ async def realtime_dialogue(websocket: WebSocket, session_id: str) -> None:
         generation = turn_generation
         is_current = lambda: generation == turn_generation
         try:
-            result = await dialogue_turns.run(
+            result = await turns.run(
                 session_id,
                 _pcm16_to_wav(audio),
                 "audio/wav",

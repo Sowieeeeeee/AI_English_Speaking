@@ -76,7 +76,7 @@ const AssistantTTS = (() => {
     });
   }
 
-  async function playViaWebAudio(audioBase64) {
+  async function playViaWebAudio(audioBase64, onStart) {
     const ctx = AudioUnlock.getContext?.();
     if (!ctx) {
       throw new Error("AudioContext not unlocked");
@@ -99,10 +99,11 @@ const AssistantTTS = (() => {
         resolve();
       };
       source.start(0);
+      onStart?.();
     });
   }
 
-  function playViaUnlockedElement(audioBase64, mime, textFallback) {
+  function playViaUnlockedElement(audioBase64, mime, textFallback, onStart) {
     const el = AudioUnlock.getAudioElement?.();
     if (!el) return null;
 
@@ -131,6 +132,7 @@ const AssistantTTS = (() => {
         notify();
         speakBrowserWait(textFallback).then(resolve);
       };
+      if (onStart) el.addEventListener("playing", onStart, { once: true });
       el.play().catch(() => {
         cleanup();
         activeAudio = null;
@@ -141,7 +143,7 @@ const AssistantTTS = (() => {
     });
   }
 
-  function playViaNewAudio(audioBase64, mime, textFallback) {
+  function playViaNewAudio(audioBase64, mime, textFallback, onStart) {
     const url = URL.createObjectURL(base64ToBlob(audioBase64, mime));
     const audio = new Audio(url);
     activeAudio = audio;
@@ -167,6 +169,7 @@ const AssistantTTS = (() => {
         notify();
         speakBrowserWait(textFallback).then(resolve);
       };
+      if (onStart) audio.addEventListener("playing", onStart, { once: true });
       audio.play().catch(() => {
         cleanup();
         activeAudio = null;
@@ -177,26 +180,26 @@ const AssistantTTS = (() => {
     });
   }
 
-  async function playBase64AndWait(audioBase64, mime, textFallback) {
+  async function playBase64AndWait(audioBase64, mime, textFallback, onStart) {
     try {
-      await playViaWebAudio(audioBase64);
+      await playViaWebAudio(audioBase64, onStart);
       return;
     } catch (_) {
       /* try unlocked element */
     }
     const el = AudioUnlock.getAudioElement?.();
     if (el) {
-      await playViaUnlockedElement(audioBase64, mime, textFallback);
+      await playViaUnlockedElement(audioBase64, mime, textFallback, onStart);
       return;
     }
-    await playViaNewAudio(audioBase64, mime, textFallback);
+    await playViaNewAudio(audioBase64, mime, textFallback, onStart);
   }
 
   function play(text, audioBase64, mime) {
     void playAndWait(text, audioBase64, mime);
   }
 
-  async function playAndWait(text, audioBase64, mime) {
+  async function playAndWait(text, audioBase64, mime, onStart) {
     if (activeSource) {
       try {
         activeSource.stop();
@@ -223,12 +226,12 @@ const AssistantTTS = (() => {
 
     if (audioBase64) {
       try {
-        await playBase64AndWait(audioBase64, mime, cleaned);
+        await playBase64AndWait(audioBase64, mime, cleaned, onStart);
         return;
       } catch (_) {
         /* fallback below */
       }
-      await playViaNewAudio(audioBase64, mime, cleaned);
+      await playViaNewAudio(audioBase64, mime, cleaned, onStart);
       return;
     }
 

@@ -38,6 +38,7 @@ class DialogueTurn:
     reply: Reply
     speech: Speech
     role_label: str
+    timings_ms: dict[str, float]
 
 
 class DialogueTurnService:
@@ -136,7 +137,10 @@ class DialogueTurnService:
             role_label = (record.scene_context or {}).get("role_label") or (
                 scenario.role_label if scenario else "Assistant"
             )
-            return DialogueTurn(transcript, reply, speech, str(role_label))
+            return DialogueTurn(
+                transcript, reply, speech, str(role_label),
+                {"asr_ms": asr_ms, "llm_ms": llm_ms, "tts_ms": tts_ms},
+            )
 
 
 dialogue_turns = DialogueTurnService(session_store, ConfiguredDialogueModels())

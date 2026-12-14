@@ -1215,7 +1215,9 @@ function handleRealtimeEvent(scenarioId, event) {
       });
     }
     setRealtimeStatus(scenarioId, "speaking", "AI is speaking — interrupt whenever you need");
-    void AssistantTTS.playAndWait(replyText, event.audio_base64, event.mime);
+    void AssistantTTS.playAndWait(
+      replyText, event.audio_base64, event.mime, window.VoiceBenchmark?.playback(event.generation)
+    );
     return;
   }
 

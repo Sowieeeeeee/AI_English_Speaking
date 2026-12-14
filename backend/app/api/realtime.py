@@ -103,6 +103,10 @@ async def realtime_dialogue(websocket: WebSocket, session_id: str) -> None:
                 mock=result.speech.mock,
                 role_label=result.role_label,
                 generation=turn_generation,
+                **(
+                    {"timings_ms": result.timings_ms}
+                    if websocket.query_params.get("benchmark") == "1" else {}
+                ),
             )
             await _send(websocket, "turn_complete", generation=turn_generation)
         except asyncio.CancelledError:

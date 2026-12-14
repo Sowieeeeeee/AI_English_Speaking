@@ -1,0 +1,32 @@
+# 语音实验 · 离线复现
+
+[开发方案](../../docs/mobile/PLAN.md) · [验收与指标定义](../../docs/mobile/ACCEPTANCE.md#d1) · [授权记录](../../docs/mobile/TRACKER.md#approvals)
+
+在仓库根目录运行。实验命令不读取 .env、模型凭证或个人会话，不打开麦克风，不提供联网模式。需要项目的 Python 环境和 Node.js。Windows PowerShell 示例见下。
+
+```powershell
+.\.venv\Scripts\python.exe -m experiments.realtime --simulate 10
+.\.venv\Scripts\python.exe -m experiments.realtime --simulate 100 --units 8
+.\.venv\Scripts\python.exe -m experiments.realtime --simulate 10 --raw | .\.venv\Scripts\python.exe -m experiments.realtime --recompute
+.\.venv\Scripts\python.exe -m pytest -q tests -k realtime
+node --test tests/realtime-benchmark.test.cjs
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+## 样本与时钟
+
+[样本 v1](samples.py) 种子为 20261214，序号 1–5 是普通话轮，6–7 在中间停顿 400 / 900 ms，8–9 为主动插话，10 为短附和。100 例按同一结构循环十组，长度由种子决定。每帧 20 ms，16 kHz 单声道 PCM16 小端，共 640 字节。方波和静音只用于离线逻辑测试。真实实验前另行冻结合成英语、标注、材料和模型配置。
+
+`--simulate` 在 A 的报告格式中填入已知相对时间和预设观察值，不执行 Web 录音或任何模型。例 7 的提前回复和固定的停播耗时用于校验公式，不能用来排名或判断达标。`--units` 为整数模拟额度，每次预留 1，少于 1 即停。它不代表金额。真实实验还须按各自币种、请求、时长与实际可控的上限单独执行预算检查。
+
+`--raw` 输出 JSON 数组，`--recompute` 从标准输入校验并重算。每行采用 [Trial](measure.py) 白名单，同一数组只含一种路线 A/B/C、一类来源、同一实验条件和唯一序号。来源为 synthetic（预设）、player_estimate（播放器估算）或 acoustic（声学回录）。时间单位为毫秒，每行内部使用同一单调时钟，跨进程只传耗时。禁止追加文本、凭证、音频、会话 ID 和自由格式错误消息。无效输入仅显示通用错误。
+
+- `sample / kind / status / end_ms` 为编号、类别、结果和语音结束时刻。失败、取消和超时留在总分母。未观测字段留空，成功的普通与停顿样本须有 `rx_ms / play_ms`。可选 `commit_ms` 记录提交点。10 秒起计超时。分位数按最近秩计算。
+- `interrupt_ms / stopped_ms` 为打断起点和末次可听点。`premature / false_stop` 分别标明抢话和误停，汇总同时给出可观察的样本数。缺测另列，正式组分母不足不能验收。
+- `asr_ms / llm_ms / tts_ms` 是 A 的服务端耗时。真实报告另记设备、网络、冷热连接、计费与人工复核。各条链路不能把这一组字段缺失算作零。
+
+## Web 对照 A
+
+默认页面和 WebSocket 均关闭测量。仅在已获准的测试会话用 `?benchmark=1` 打开页面，实时模式才会向原连接请求阶段耗时。`window.VoiceBenchmark.report()` 返回本页最近 100 个已结束的普通话轮快照。观测器不上传、不持久化。原应用自身的音频传送、文字存储、使用真实配置时的计费行为仍然存在，勿用此开关代替隔离测试。浏览器调试接口只提供普通话轮估算，不能代替标注停顿或打断实验。
+
+音量阈值 0.016、最短语音 300 ms、静音 700 ms 保持原值。页面以第一帧静音回调近似句尾，接收完整音频后，以 Web Audio 的 `start` 或媒体元素 `playing` 近似出声。音频设备排队、帧内偏移和首部静音会带来偏差。空音频、模拟回复、断线、取消和超时不算成功样本。浏览器合成兜底不计入模型首声。可在 [配置](../../backend/app/config.py) 核对默认识别 qwen3-asr-flash、对话回退 qwen-turbo、合成 cosyvoice-v3-flash。当前离线测试仅跑模拟模型。

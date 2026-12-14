@@ -299,6 +299,7 @@ const RealtimeDuplex = (() => {
       if (!speechDetected) {
         speechDetected = true;
         speechStartedAt = now;
+        window.VoiceBenchmark?.cancel();
         sendCommand("speech_started");
         onPhaseChange?.("listening", "Listening — you can interrupt the assistant");
       }
@@ -311,6 +312,7 @@ const RealtimeDuplex = (() => {
       now - silenceStartedAt >= SILENCE_MS &&
       silenceStartedAt - speechStartedAt >= MIN_SPEECH_MS
     ) {
+      window.VoiceBenchmark?.commit(silenceStartedAt, now);
       speechDetected = false;
       silenceStartedAt = 0;
       sendCommand("commit");
@@ -326,12 +328,21 @@ const RealtimeDuplex = (() => {
     onDeviceLost = options.onDeviceLost;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${protocol}//${window.location.host}/api/realtime/${encodeURIComponent(options.sessionId)}`;
-    socket = new WebSocket(url);
+    socket = new WebSocket(window.VoiceBenchmark ? url + "?benchmark=1" : url);
+    if (window.VoiceBenchmark) {
+      const connection = socket;
+      socket.onclose = () => {
+        if (socket === connection) window.VoiceBenchmark.disconnect();
+      };
+    }
     socket.binaryType = "arraybuffer";
     socket.onmessage = (event) => {
       if (typeof event.data !== "string") return;
       try {
-        onEvent?.(JSON.parse(event.data));
+        const message = JSON.parse(event.data);
+        if (window.VoiceBenchmark && socket !== event.currentTarget) return;
+        window.VoiceBenchmark?.receive(message);
+        onEvent?.(message);
       } catch (_) {
         onEvent?.({ event: "error", code: "invalid_server_event" });
       }
@@ -387,6 +398,7 @@ const RealtimeDuplex = (() => {
     running = false;
     speechDetected = false;
     sendCommand("close");
+    window.VoiceBenchmark?.cancel();
     if (socket) socket.close();
     socket = null;
     if (captureNode) captureNode.disconnect();

@@ -41,8 +41,10 @@ node --test tests/realtime-benchmark.test.cjs
 .\.venv\Scripts\python.exe -m experiments.realtime.pilot
 ```
 
-实验只从本机进程或项目根已忽略的 `.env` 读取专用设置。A 使用 `G1_DASHSCOPE_API_KEY`，如使用北京专属业务空间域名，设置 `G1_DASHSCOPE_WORKSPACE_ID`，C 必须提供该 ID。B 用 `G1_BOSON_API_KEY`，地域和硬限额未确认前无需配置。不复用 Web 原有 Key。请勿在命令行参数、聊天、截图、日志或 Git 中放入明文。测试结束撤销专用凭证。
+实验只从本机进程或项目根已忽略的 `.env` 读取专用设置。A 使用 `G1_DASHSCOPE_API_KEY`，如使用北京专属业务空间域名，设置 `G1_DASHSCOPE_WORKSPACE_ID`，C 必须提供该 ID。B 优先读取 `G1_BOSON_API_KEY`，未填写时读取 `BosonAI_API_KEY`。只需填写其中一项。预检仅判断配置是否存在，不会验证账号权限。不复用 Web 原有 Key。请勿在命令行参数、聊天、截图、日志或 Git 中放入明文。测试结束撤销专用凭证。
 
 仅在账号计价、税费、额度和有效期都已核实后，执行者可使用 `--live G1-01 --beijing-rates-verified --sample N` 选择 A 的下一个试次。默认无请求。当前支持编号 1–6，每次执行只允许一例。其余用例需要单独观测提前出声和插话。执行时先校验[冻结样本](pilot-v1.json)，在 `.g1-pilot/ledger.sqlite` 预留费用，走本机进程内的 FastAPI WebSocket 和独立临时会话。合成回复成功后会在本机播放一次。播放器调用时间仅为估算。B、C 未开放联网。
 
-[首例执行记录](../../docs/mobile/evidence/C04d-first-attempt.md)中已记录 HTTP 400。状态码 2 表示未完成，检查脱敏状态并核账。`billing_review_required` 表示上次预留仍未结算，`held_micros` 单位为对应币种的百万分之一。账本按顺序保存试次，切勿删除账本或重发。若出现纯数字工作空间提示，按[官方地域说明](https://help.aliyun.com/zh/model-studio/regions)核对北京 API Host 的第一个标签。实验记录不会显示真实标签。
+[首例](../../docs/mobile/evidence/C04d-first-attempt.md)返回 HTTP 400，[一次性重试](../../docs/mobile/evidence/C04e-first-retry.md)已执行并超时。`G1-01-R1` 只允许在账本中仅有 A 首例原始预留时重试 A 第 1 例，使用北京通用域名。两笔分别按 `G1-01` 与 `G1-01-R1` 核账，共用同一路预算和名额。常规试次仍按样本编号顺序执行。
+
+退出码 2 表示未完成。`billing_review_required` 表示有预留未结算，`held_micros` 是同一样本待结算预留的合计，单位为对应币种的百万分之一。切勿删除账本或重发。若出现纯数字工作空间提示，按[官方地域说明](https://help.aliyun.com/zh/model-studio/regions)核对北京 API Host 的第一个标签。实验记录不会显示真实标签。

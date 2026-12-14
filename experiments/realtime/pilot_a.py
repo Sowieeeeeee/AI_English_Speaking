@@ -129,7 +129,10 @@ class PilotModels:
             if data.get("model") != model:
                 stats["status"] = "model_mismatch"
                 raise ValueError("unexpected model version")
-            for name in ("prompt_tokens", "completion_tokens"):
+            fields = ("prompt_tokens", "completion_tokens")
+            if model == ASR:
+                fields += ("seconds",)
+            for name in fields:
                 value = data.get("usage", {}).get(name)
                 if type(value) is int and value >= 0:
                     self.usage[model + "." + name] = value

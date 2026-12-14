@@ -14,7 +14,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 from .measure import Trial
-from .pilot_budget import APPROVAL, ROOT, Ledger, active
+from .pilot_budget import APPROVAL, FIRST_RETRY, ROOT, Ledger, active
 from .pilot_samples import MS, baseline_commit_ms, verified_samples
 from .qwen import QwenSession
 
@@ -22,9 +22,15 @@ from .qwen import QwenSession
 def settings():
     env = ROOT / ".env"
     local = dotenv_values(env, interpolate=False) if env.is_file() else {}
-    return {name: (os.environ.get(name) or local.get(name) or "").strip() for name in (
-        "G1_DASHSCOPE_API_KEY", "G1_DASHSCOPE_WORKSPACE_ID", "G1_BOSON_API_KEY",
-    )}
+
+    def read(name):
+        return (os.environ.get(name) or local.get(name) or "").strip()
+
+    return {
+        "G1_DASHSCOPE_API_KEY": read("G1_DASHSCOPE_API_KEY"),
+        "G1_DASHSCOPE_WORKSPACE_ID": read("G1_DASHSCOPE_WORKSPACE_ID"),
+        "G1_BOSON_API_KEY": read("G1_BOSON_API_KEY") or read("BosonAI_API_KEY"),
+    }
 
 
 def preflight(values, *, rates_verified=False):
@@ -125,25 +131,33 @@ def first_turn(case, models, player):
                     "local_open_ms": (origin - opened) * 1000, "usage": models.usage}
 
 
+def _show_pending(ledger, result, route):
+    pending = ledger.pending(route)
+    if pending:
+        number, currency, held = pending
+        result.setdefault("outstanding", {})[route] = {
+            "sample": number, "currency": currency, "held_micros": held,
+        }
+    return bool(pending)
+
+
 def run(live=None, *, rates_verified=False, sample_number=1):
-    if live not in (None, APPROVAL):
+    if live not in (None, APPROVAL, FIRST_RETRY):
         raise ValueError("unknown approval")
-    if type(sample_number) is not int or sample_number not in range(1, 7):
+    retry = live == FIRST_RETRY
+    if type(sample_number) is not int or sample_number not in range(1, 7) or (retry and sample_number != 1):
         raise ValueError("unsupported pilot case")
     if not active():
-        return {"approval": APPROVAL, "blockers": preflight({}), "attempts": 0}
+        return {"approval": live or APPROVAL, "blockers": preflight({}), "attempts": 0}
     values = settings()
     blockers = preflight(values, rates_verified=rates_verified)
-    result = {"approval": APPROVAL, "blockers": blockers, "attempts": 0}
+    result = {"approval": live or APPROVAL, "blockers": blockers, "attempts": 0}
     ledger = Ledger(ROOT / ".g1-pilot" / "ledger.sqlite")
+    if retry and not ledger.first_retry_allowed():
+        blockers["A"].append("first_retry_unavailable")
     for route in "ABC":
-        pending = ledger.pending(route)
-        if pending:
-            number, currency, held = pending
+        if _show_pending(ledger, result, route) and not (retry and route == "A"):
             blockers[route].append("billing_review_required")
-            result.setdefault("outstanding", {})[route] = {
-                "sample": number, "currency": currency, "held_micros": held,
-            }
     if values.get("G1_DASHSCOPE_WORKSPACE_ID", "").isdigit():
         result["notice"] = "compare_numeric_workspace_to_beijing_api_host"
     if not live or blockers["A"]:
@@ -151,8 +165,10 @@ def run(live=None, *, rates_verified=False, sample_number=1):
     from .pilot_a import PilotModels
 
     sample = verified_samples()[sample_number - 1]
-    models = PilotModels(values["G1_DASHSCOPE_API_KEY"], values["G1_DASHSCOPE_WORKSPACE_ID"], 0)
-    ledger.reserve("A", sample.number)
+    workspace = "" if retry else values["G1_DASHSCOPE_WORKSPACE_ID"]
+    models = PilotModels(values["G1_DASHSCOPE_API_KEY"], workspace, 0)
+    ledger.reserve("A", sample.number, approval=live)
+    _show_pending(ledger, result, "A")
     result["attempts"] = 1
     result["sample"] = sample.number
     result["billing_review_required"] = True
@@ -168,7 +184,7 @@ def run(live=None, *, rates_verified=False, sample_number=1):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", choices=[APPROVAL], help="submit one eligible A case")
+    parser.add_argument("--live", choices=[APPROVAL, FIRST_RETRY], help="submit one eligible A case")
     parser.add_argument("--sample", type=int, choices=range(1, 7), default=1,
                         help="A sample number, in sequence after prior billing review")
     parser.add_argument("--beijing-rates-verified", action="store_true",

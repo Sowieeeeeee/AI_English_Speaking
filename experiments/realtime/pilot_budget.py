@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 APPROVAL = "G1-01"
+FIRST_RETRY = "G1-01-R1"
 START = datetime.fromisoformat("2026-12-14T15:25:00+08:00")
 END = START + timedelta(hours=24)
 # Currency, route limit, amount held before the next attempt.
@@ -33,13 +34,27 @@ class Ledger:
             return None
         with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             return db.execute(
-                "SELECT sample,currency,held FROM attempts "
-                "WHERE route=? AND settled IS NULL ORDER BY sample LIMIT 1", (route,),
+                "SELECT sample,currency,SUM(held) FROM attempts "
+                "WHERE route=? AND settled IS NULL GROUP BY sample,currency ORDER BY sample LIMIT 1", (route,),
             ).fetchone()
 
-    def reserve(self, route: str, number: int, now=None):
+    @staticmethod
+    def _first_retry_allowed(db):
+        # Only the original unsettled A/1 may precede the one-off approval.
+        rows = db.execute("SELECT approval,sample,currency,held,settled FROM attempts WHERE route='A'")
+        return rows.fetchall() == [(APPROVAL, 1, "CNY", LIMITS["A"][2], None)]
+
+    def first_retry_allowed(self):
+        if not self.path.is_file():
+            return False
+        with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            return self._first_retry_allowed(db)
+
+    def reserve(self, route: str, number: int, now=None, *, approval=APPROVAL):
         if not active(now) or type(number) is not int or not 1 <= number <= 10:
             raise ValueError("outside pilot window or count")
+        if approval not in (APPROVAL, FIRST_RETRY) or (approval == FIRST_RETRY and (route, number) != ("A", 1)):
+            raise ValueError("outside approval scope")
         currency, cap, hold = LIMITS[route]
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path, timeout=0)) as db, db:
@@ -47,26 +62,31 @@ class Ledger:
             db.execute("""CREATE TABLE IF NOT EXISTS attempts (
                 approval TEXT, route TEXT, sample INTEGER, currency TEXT, held INTEGER,
                 settled INTEGER, PRIMARY KEY (approval, route, sample))""")
-            if db.execute("SELECT 1 FROM attempts WHERE route=? AND settled IS NULL", (route,)).fetchone():
+            if approval == FIRST_RETRY:
+                if not self._first_retry_allowed(db):
+                    raise ValueError("first retry unavailable")
+            elif db.execute("SELECT 1 FROM attempts WHERE route=? AND settled IS NULL", (route,)).fetchone():
                 raise ValueError("unresolved reservation")
-            total, count = db.execute(
-                "SELECT COALESCE(SUM(settled),0), COUNT(*) FROM attempts "
-                "WHERE approval=? AND route=? AND currency=?", (APPROVAL, route, currency),
+            total, count, regular = db.execute(
+                "SELECT COALESCE(SUM(COALESCE(settled,held)),0), COUNT(*), "
+                "COUNT(CASE WHEN approval=? THEN 1 END) FROM attempts "
+                "WHERE approval IN (?,?) AND route=? AND currency=?",
+                (APPROVAL, APPROVAL, FIRST_RETRY, route, currency),
             ).fetchone()
-            if count + 1 != number or total + hold > cap:
+            if count >= 10 or (approval == APPROVAL and regular + 1 != number) or total + hold > cap:
                 raise ValueError("out of sequence or over budget")
             db.execute("INSERT INTO attempts VALUES (?,?,?,?,?,NULL)",
-                       (APPROVAL, route, number, currency, hold))
+                       (approval, route, number, currency, hold))
 
-    def settle(self, route: str, number: int, currency: str, confirmed_micros: int):
+    def settle(self, route: str, number: int, currency: str, confirmed_micros: int, *, approval=APPROVAL):
         """Use only after matching final tax-inclusive billing to this attempt."""
-        if type(confirmed_micros) is not int or confirmed_micros < 0:
+        if approval not in (APPROVAL, FIRST_RETRY) or type(confirmed_micros) is not int or confirmed_micros < 0:
             raise ValueError("invalid settlement")
         with closing(sqlite3.connect(self.path, timeout=0)) as db, db:
             result = db.execute(
                 "UPDATE attempts SET settled=? WHERE approval=? AND route=? AND sample=? "
                 "AND currency=? AND settled IS NULL AND held>=?",
-                (confirmed_micros, APPROVAL, route, number, currency, confirmed_micros),
+                (confirmed_micros, approval, route, number, currency, confirmed_micros),
             )
             if result.rowcount != 1:
                 raise ValueError("unmatched or excessive settlement")

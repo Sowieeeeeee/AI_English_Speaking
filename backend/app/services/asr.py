@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from backend.app.config import get_settings
+from backend.app.services.voice_http import voice_tls
 
 MOCK_BY_SCENARIO: dict[str, str] = {
     "interview": "I have five years of experience in software development.",
@@ -149,7 +150,9 @@ async def _transcribe_qwen_asr(
         "model": get_settings().asr_model or "qwen3-asr-flash",
         **qwen_asr_payload(audio_bytes, content_type),
     }
-    async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=10), follow_redirects=False) as client:
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(120, connect=10), follow_redirects=False, verify=voice_tls(trust_env=True)
+    ) as client:
         response = await client.post(
             url,
             headers={

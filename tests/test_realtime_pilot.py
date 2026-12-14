@@ -1,6 +1,7 @@
 import asyncio
 import json
 import sqlite3
+import ssl
 import time
 from datetime import timedelta
 
@@ -132,6 +133,61 @@ def test_asr_verification_counts_toward_shared_limit_and_blocks_replay(tmp_path)
         ledger.reserve("A", 10, budget.START)
 
 
+def test_full_holds_continue_only_a_and_never_release_old_reservations(tmp_path, monkeypatch):
+    ledger = budget.Ledger(tmp_path / "ledger.sqlite")
+    full = "G1-01-A"
+    with pytest.raises(ValueError):
+        ledger.reserve("A", 3, budget.START, approval=full)
+    ledger.reserve("A", 1, budget.START)
+    ledger.reserve("A", 1, budget.START, approval=budget.FIRST_RETRY)
+    ledger.reserve("A", 2, budget.START, approval=budget.ASR_CHECK)
+    for route, number in (("B", 3), ("C", 3), ("A", 2), ("A", 4)):
+        with pytest.raises(ValueError):
+            ledger.reserve(route, number, budget.START, approval=full)
+    monkeypatch.setitem(budget.LIMITS, "A", ("CNY", 399_999, 100_000))
+    with pytest.raises(ValueError):
+        ledger.reserve("A", 3, budget.START, approval=full)
+    monkeypatch.setitem(budget.LIMITS, "A", ("CNY", 1_000_000, 100_000))
+    for n in range(3, 10):
+        assert ledger.next_full_hold() == n
+        ledger.reserve("A", n, budget.START, approval=full)
+        with pytest.raises(ValueError):
+            ledger.reserve("A", n, budget.START, approval=full)
+    assert ledger.pending("A") == (None, "CNY", 1_000_000)
+    assert ledger.next_full_hold() is None
+    with pytest.raises(ValueError):
+        ledger.reserve("A", 10, budget.START, approval=full)
+    with sqlite3.connect(ledger.path) as db:
+        assert db.execute("SELECT COUNT(*),COUNT(settled) FROM attempts").fetchone() == (10, 0)
+
+
+def test_full_holds_lock_before_reserving_or_dispatching(approved, monkeypatch, tmp_path):
+    monkeypatch.setattr(pilot, "ROOT", tmp_path)
+    monkeypatch.setattr(pilot, "settings", lambda: {
+        "G1_DASHSCOPE_API_KEY": "test-only", "G1_DASHSCOPE_WORKSPACE_ID": "ws-demo",
+    })
+    samples = pilot_samples.compose([b"\x00\x10" * 8000] * 15)
+    monkeypatch.setattr(pilot, "verified_samples", lambda: samples)
+    calls = []
+    monkeypatch.setattr(pilot, "first_turn", lambda case, *_: calls.append(case.number) or {})
+    ledger = budget.Ledger(tmp_path / ".g1-pilot" / "ledger.sqlite")
+    ledger.reserve("A", 1)
+    ledger.reserve("A", 1, approval=budget.FIRST_RETRY)
+    ledger.reserve("A", 2, approval=budget.ASR_CHECK)
+    with ledger.dispatch_lock():
+        with pytest.raises(FileExistsError):
+            pilot.run("G1-01-A", rates_verified=True, sample_number=3)
+    assert ledger.pending("A")[2] == 300_000
+    assert not calls
+    assert pilot.run(rates_verified=True)["next_full_hold_sample"] == 3
+    assert pilot.run("G1-01-A", sample_number=3)["attempts"] == 0
+    report = pilot.run("G1-01-A", rates_verified=True, sample_number=3)
+    assert report["outstanding"]["A"]["held_micros"] == 400_000
+    assert calls == [3]
+    assert report["next_full_hold_sample"] == 4
+    assert pilot.run("G1-01", rates_verified=True, sample_number=4)["attempts"] == 0
+
+
 def test_local_asr_key_requires_explicit_reference(approved, tmp_path, monkeypatch):
     monkeypatch.setattr(pilot, "ROOT", tmp_path)
     for name in ("G1_DASHSCOPE_API_KEY", "ASR_API_KEY"):
@@ -163,7 +219,7 @@ def test_retry_once_requires_original_hold_and_consumes_one_slot(approved, tmp_p
     monkeypatch.setattr(pilot, "settings", lambda: {
         "G1_DASHSCOPE_API_KEY": "test-only", "G1_DASHSCOPE_WORKSPACE_ID": "ws-demo",
     })
-    sample = pilot_samples.Stimulus(1, "normal", b"")
+    sample = pilot_samples.Stimulus(1, "normal", bytes(1600 * pilot_samples.MS))
     monkeypatch.setattr(pilot, "verified_samples", lambda: [sample])
     attempts = []
 
@@ -180,7 +236,7 @@ def test_retry_once_requires_original_hold_and_consumes_one_slot(approved, tmp_p
         pilot.run("G1-01-R1", rates_verified=True, sample_number=2)
     result = pilot.run("G1-01-R1", rates_verified=True)
     assert result["approval"] == "G1-01-R1" and result["attempts"] == 1
-    assert result["status"] == "stopped" and result["billing_review_required"]
+    assert result["status"] == "timeout" and result["billing_review_required"]
     assert result["outstanding"]["A"]["held_micros"] == 200_000
     assert pilot.run("G1-01-R1", rates_verified=True)["attempts"] == 0
     assert pilot.run("G1-01", rates_verified=True, sample_number=2)["attempts"] == 0
@@ -228,7 +284,7 @@ def test_interrupted_first_attempt_cannot_retry(approved, tmp_path, monkeypatch)
     monkeypatch.setattr(pilot, "settings", lambda: {
         "G1_DASHSCOPE_API_KEY": "test-only", "G1_DASHSCOPE_WORKSPACE_ID": "ws-demo",
     })
-    monkeypatch.setattr(pilot, "verified_samples", lambda: [pilot_samples.Stimulus(1, "normal", b"")])
+    monkeypatch.setattr(pilot, "verified_samples", lambda: pilot_samples.compose([b"\x00\x10" * 8000] * 15))
 
     def fail(*args):
         raise TimeoutError("private text")
@@ -236,6 +292,7 @@ def test_interrupted_first_attempt_cannot_retry(approved, tmp_path, monkeypatch)
     monkeypatch.setattr(pilot, "first_turn", fail)
     result = pilot.run("G1-01", rates_verified=True)
     assert result["billing_review_required"]
+    assert result["trial"]["status"] == "timeout"
     assert "private" not in json.dumps(result)
     rerun = pilot.run("G1-01", rates_verified=True)
     assert rerun["attempts"] == 0
@@ -304,37 +361,90 @@ class MockCosyVoice:
 
 def test_pilot_fastapi_and_three_stages_with_mock_transport(approved, monkeypatch):
     requests = []
+    clients = []
 
     def respond(request):
         assert request.url.host == "ws-demo.cn-beijing.maas.aliyuncs.com"
         body = json.loads(request.content)
         requests.append(body["model"])
         if body["model"] == pilot_a.LLM:
+            assert "cookie" not in request.headers
             assert body["enable_thinking"] is False and body["max_tokens"] == 100
             assert [m["content"] for m in body["messages"]] == [pilot_samples.PROMPT, "private"]
-        return httpx.Response(200, json={
+        return httpx.Response(200, headers={"set-cookie": "session=private"}, json={
             "model": body["model"], "usage": {"prompt_tokens": 12, "completion_tokens": 1, "seconds": 2},
             "choices": [{"message": {"content": "private"}}],
         })
 
     client = httpx.AsyncClient
-    monkeypatch.setattr(pilot_a.httpx, "AsyncClient", lambda **kw: client(
-        transport=httpx.MockTransport(respond), **kw))
-    monkeypatch.setattr(pilot_a, "DirectSocket", MockCosyVoice)
+
+    def new_client(**kw):
+        clients.append(client(transport=httpx.MockTransport(respond), **kw))
+        return clients[-1]
+
+    def open_tts(*args, **kwargs):
+        assert len(clients) == 1 and clients[0].is_closed
+        return MockCosyVoice(*args, **kwargs)
+
+    monkeypatch.setattr(pilot_a.httpx, "AsyncClient", new_client)
+    monkeypatch.setattr(pilot_a, "DirectSocket", open_tts)
     models = pilot_a.PilotModels("test-only", "ws-demo", 0)
     sample = pilot_samples.compose([b"\x00\x10" * 8000] * 15)[0]
     report = pilot.first_turn(sample, models, lambda pcm: time.monotonic())
     assert requests == [pilot_a.ASR, pilot_a.LLM]
+    assert len(clients) == 1 and clients[0].is_closed and models._client is None
     assert models.calls == [pilot_a.ASR, pilot_a.LLM, pilot_a.TTS]
     assert all(stage["status"] == "ok" for stage in models.stages.values())
     assert all(stage["elapsed_ms"] >= 0 for stage in models.stages.values())
     assert report["trial"]["source"] == "player_estimate"
     assert report["usage"]["tts_output_samples"] == 2400
+    assert report["leading_silence_ms"] == 0
+    assert report["player_start_ms"] == report["trial"]["play_ms"]
+    tts = models.stages[pilot_a.TTS]
+    assert 0 <= tts["ws_open_ms"] <= tts["task_ready_ms"] <= tts["first_chunk_ms"] <= tts["elapsed_ms"]
     assert report["usage"][pilot_a.ASR + ".seconds"] == 2
     assert "private" not in json.dumps(report)
     assert "test-only" not in json.dumps(report)
     with pytest.raises(RuntimeError):
         models._start(pilot_a.TTS)
+
+
+def test_latency_trace_only_stores_elapsed_times():
+    stats = {}
+    async def replay():
+        clock = iter([1.000, 1.125, 1.500, 1.750, 2.0, 2.5])
+        trace = pilot_a.http_timing(stats, clock=lambda: next(clock))
+        for event in ("connection.connect_tcp", "http11.receive_response_headers"):
+            await trace(event + ".started", {"host": "private"})
+            await trace(event + ".complete", {"return_value": "private"})
+        await trace("private.extra.started", {"host": "private"})
+        await trace("connection.start_tls.started", {})
+        await trace("connection.start_tls.failed", {"exception": "private"})
+
+    asyncio.run(replay())
+    assert stats == {"connect_ms": 125, "wait_headers_ms": 250, "tls_ms": 500, "failed_phase": "tls"}
+
+
+def test_first_audible_frame_skips_silence_and_rejects_quiet_noise():
+    silent = b"\x01\x00" * 480
+    assert pilot_a.leading_silence_ms(silent + b"\x00\x10" * 240) == 20
+    with pytest.raises(ValueError):
+        pilot_a.leading_silence_ms(silent)
+
+
+def test_transcript_check_matches_only_primary_utterance():
+    samples = pilot_samples.compose([b"\x00\x10" * 8000] * 15)
+    assert pilot.words_match(samples[2], pilot_samples.PHRASES[2][0].lower().rstrip("?"))
+    assert pilot.words_match(samples[5], " ".join(pilot_samples.PHRASES[5]))
+    assert not pilot.words_match(samples[5], pilot_samples.PHRASES[5][0])
+    assert pilot.words_match(samples[7], pilot_samples.PHRASES[7][0])
+
+
+def test_cancelled_stage_is_not_a_transport_failure():
+    models = pilot_a.PilotModels("test-only", "", 0)
+    with pytest.raises(asyncio.CancelledError), models._observe(pilot_a.ASR):
+        raise asyncio.CancelledError
+    assert models.stages[pilot_a.ASR]["status"] == "cancelled"
 
 
 def test_stage_guards_stop_before_network(approved):
@@ -346,6 +456,17 @@ def test_stage_guards_stop_before_network(approved):
     with pytest.raises(ValueError):
         asyncio.run(models.synthesize("z" * 401))
     assert models.calls == []
+
+
+def test_voice_tls_reuses_verified_context_but_isolates_pilot():
+    from backend.app.services.voice_http import voice_tls
+
+    app_context = voice_tls(trust_env=True)
+    isolated = pilot_a.PilotModels("test-only", "ws-demo", 0).tls
+    assert app_context is voice_tls(trust_env=True)
+    assert isolated is voice_tls(trust_env=False) and isolated is not app_context
+    for context in (app_context, isolated):
+        assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
 
 
 def test_pilot_timeout_has_no_http_status_or_second_call(approved, monkeypatch):

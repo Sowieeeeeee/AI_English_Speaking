@@ -5,16 +5,18 @@ import io
 import json
 import socket
 import ssl
+import struct
 import time
 import uuid
 import wave
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 
 import httpx
 from websockets.asyncio.client import connect
 
 from backend.app.services.asr import qwen_asr_payload, qwen_asr_text, valid_qwen_key
 from backend.app.services.dialogue_models import Reply, Speech, Transcription
+from backend.app.services.voice_http import voice_tls
 from .pilot_budget import active
 from .pilot_samples import PROMPT
 from .qwen import QwenSession
@@ -49,6 +51,39 @@ def safe_code(body):
     return "unclassified"
 
 
+def http_timing(stats, *, clock=time.perf_counter):
+    fields = {
+        "connection.connect_tcp": "connect_ms",
+        "connection.start_tls": "tls_ms",
+        "http11.send_request_body": "upload_ms",
+        "http11.receive_response_headers": "wait_headers_ms",
+    }
+    starts = {}
+
+    async def trace(event, info):
+        # Never retain info, which includes credentials, headers and endpoint.
+        phase, _, action = event.rpartition(".")
+        if phase not in fields:
+            return
+        if action == "started":
+            starts[phase] = clock()
+        elif action in {"complete", "failed"} and phase in starts:
+            stats[fields[phase]] = round((clock() - starts.pop(phase)) * 1000, 2)
+            if action == "failed":
+                stats["failed_phase"] = fields[phase].removesuffix("_ms")
+
+    return trace
+
+
+def leading_silence_ms(pcm):
+    """10 ms windows on mono 24 kHz PCM16, using the input VAD's RMS threshold."""
+    for offset in range(0, len(pcm) - 479, 480):
+        frame = struct.unpack_from("<240h", pcm, offset)
+        if sum(x * x for x in frame) > 240 * (32768 * 0.016) ** 2:
+            return offset // 48
+    raise ValueError("no audible output")
+
+
 class DirectSocket(connect):
     # Never forward the bearer header to another endpoint.
     def process_redirect(self, exc):
@@ -69,14 +104,34 @@ class PilotModels:
         self.calls = []
         self.usage = {}
         self.stages = {}
+        started = time.perf_counter()
+        self.tls = voice_tls(trust_env=False)
+        self.tls_setup_ms = round((time.perf_counter() - started) * 1000, 2)
+        self._client = None
+
+    def _new_client(self):
+        return httpx.AsyncClient(verify=self.tls, trust_env=False, follow_redirects=False, timeout=None)
+
+    @asynccontextmanager
+    async def turn(self):
+        # Only the two serial calls to the same Beijing endpoint share a connection.
+        async with self._new_client() as client:
+            self._client = client
+            try:
+                yield
+            finally:
+                self._client = None
 
     @contextmanager
     def _observe(self, model):
-        started = time.monotonic()
+        started = time.perf_counter()
         stats = self.stages[model] = {"status": "pending"}
         try:
             yield stats
             stats["status"] = "ok"
+        except asyncio.CancelledError:
+            stats["status"] = "cancelled"
+            raise
         except Exception as exc:
             if stats["status"] == "pending":
                 if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
@@ -98,7 +153,7 @@ class PilotModels:
                     stats["status"] = "protocol_error"
             raise
         finally:
-            stats["elapsed_ms"] = round((time.monotonic() - started) * 1000, 2)
+            stats["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
 
     def _start(self, model):
         remaining = self.deadline - time.monotonic()
@@ -115,8 +170,10 @@ class PilotModels:
                 return await self._chat(model, payload, stats)
 
     async def _chat(self, model, payload, stats):
-        async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=None) as client:
-            response = await client.post(self.chat, json={"model": model, **payload}, headers=self.headers)
+        async with (nullcontext(self._client) if self._client else self._new_client()) as client:
+            response = await client.post(self.chat, json={"model": model, **payload}, headers=self.headers,
+                                         extensions={"trace": http_timing(stats)})
+            client.cookies.clear()
             stats["http_status"] = response.status_code
             if response.status_code != 200:
                 stats["status"] = "refused"
@@ -166,6 +223,8 @@ class PilotModels:
         return Reply(answer, False)
 
     async def synthesize(self, text):
+        if self._client is not None:
+            await self._client.aclose()
         with self._observe(TTS) as stats:
             return await self._speak(text, stats)
 
@@ -182,9 +241,11 @@ class PilotModels:
 
         pcm = bytearray()
         started = False
+        opened = time.perf_counter()
         async with asyncio.timeout(self._start(TTS)):
             async with DirectSocket(self.tts, additional_headers=self.headers, proxy=None,
                                     close_timeout=0.2, max_size=576000, max_queue=1) as ws:
+                stats["ws_open_ms"] = round((time.perf_counter() - opened) * 1000, 2)
                 await ws.send(frame("run-task", {
                     "task_group": "audio", "task": "tts", "function": "SpeechSynthesizer",
                     "model": TTS, "input": {}, "parameters": {
@@ -197,6 +258,8 @@ class PilotModels:
                     if isinstance(raw, bytes):
                         if not started or len(pcm) + len(raw) > 576000:
                             raise ValueError("unexpected TTS audio")
+                        if raw and not pcm:
+                            stats["first_chunk_ms"] = round((time.perf_counter() - opened) * 1000, 2)
                         pcm.extend(raw)
                         continue
                     packet = json.loads(raw)
@@ -206,6 +269,7 @@ class PilotModels:
                     event = header["event"]
                     if event == "task-started" and not started:
                         started = True
+                        stats["task_ready_ms"] = round((time.perf_counter() - opened) * 1000, 2)
                         await ws.send(frame("continue-task", {"input": {"text": text}}))
                         await ws.send(frame("finish-task", {"input": {}}))
                     elif event == "task-finished" and started:

@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.app.api import dialogue, health, realtime, scenarios, session, summary
 from backend.app.config import PROJECT_ROOT, get_settings
 from backend.app.core.session_store import session_store
+from backend.app.services.voice_http import voice_tls
 from backend.app.models.schemas import (
     SessionListItem,
     SessionSummaryResponse,
@@ -19,6 +20,8 @@ async def lifespan(app: FastAPI):
     get_settings.cache_clear()
     settings = get_settings()
     app.state.mock_mode = settings.mock_mode
+    if not settings.mock_mode and (settings.asr_api_key or settings.llm_api_key):
+        voice_tls(trust_env=True)
     yield
 
 

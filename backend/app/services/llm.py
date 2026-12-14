@@ -6,6 +6,7 @@ import httpx
 from backend.app.config import PROJECT_ROOT, get_settings, resolved_llm_dialogue_model
 from backend.app.core.context_excerpt import LOCATION_CITATION_HINT, dialogue_material_excerpt
 from backend.app.services.spoken_text import sanitize_for_speech
+from backend.app.services.voice_http import voice_tls
 
 PROMPTS_DIR = PROJECT_ROOT / "backend" / "app" / "prompts"
 QWEN_CHAT_BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1"
@@ -217,7 +218,7 @@ async def reply_in_scenario(
         "max_tokens": _max_tokens_for_scenario(scenario_id),
     }
 
-    async with httpx.AsyncClient(timeout=90.0) as client:
+    async with httpx.AsyncClient(timeout=90.0, verify=voice_tls(trust_env=True)) as client:
         response = await client.post(
             url,
             headers={

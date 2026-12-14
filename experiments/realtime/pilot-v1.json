@@ -1,0 +1,122 @@
+[
+  {
+    "sample": 1,
+    "kind": "normal",
+    "input_ms": 3880,
+    "end_ms": 3080,
+    "gap_start_ms": null,
+    "gap_ms": 0,
+    "offset_from_play_ms": null,
+    "intervention_ms": 0,
+    "sha256": "711102e37e61568600901cfd68b86f21052898433b36234eb9d1992416c20ac5",
+    "intervention_sha256": null
+  },
+  {
+    "sample": 2,
+    "kind": "normal",
+    "input_ms": 4300,
+    "end_ms": 3500,
+    "gap_start_ms": null,
+    "gap_ms": 0,
+    "offset_from_play_ms": null,
+    "intervention_ms": 0,
+    "sha256": "bf8f7b9b97a27887802c3fa5423782218f5138b1047c3b1da4013f7dc637180e",
+    "intervention_sha256": null
+  },
+  {
+    "sample": 3,
+    "kind": "normal",
+    "input_ms": 3900,
+    "end_ms": 3100,
+    "gap_start_ms": null,
+    "gap_ms": 0,
+    "offset_from_play_ms": null,
+    "intervention_ms": 0,
+    "sha256": "a4c843aee22e893ee202a3fdd32182ba79e53abebcb8d8d649b3849cf1ad49ea",
+    "intervention_sha256": null
+  },
+  {
+    "sample": 4,
+    "kind": "normal",
+    "input_ms": 4300,
+    "end_ms": 3500,
+    "gap_start_ms": null,
+    "gap_ms": 0,
+    "offset_from_play_ms": null,
+    "intervention_ms": 0,
+    "sha256": "9525b593c3ffd397e67215f52a5c3abee98eb80fa3fc627249402e590599590e",
+    "intervention_sha256": null
+  },
+  {
+    "sample": 5,
+    "kind": "normal",
+    "input_ms": 4180,
+    "end_ms": 3380,
+    "gap_start_ms": null,
+    "gap_ms": 0,
+    "offset_from_play_ms": null,
+    "intervention_ms": 0,
+    "sha256": "daa80e23f4b47eae4fe0349c3024bfd966088af17d9274570ce6cec73f53197c",
+    "intervention_sha256": null
+  },
+  {
+    "sample": 6,
+    "kind": "pause",
+    "input_ms": 4160,
+    "end_ms": 3360,
+    "gap_start_ms": 1460,
+    "gap_ms": 400,
+    "offset_from_play_ms": null,
+    "intervention_ms": 0,
+    "sha256": "83cf37be4ece9cef94b5ddeeb45caca8b9fd72780a7420d0e2c6ced6036c4af2",
+    "intervention_sha256": null
+  },
+  {
+    "sample": 7,
+    "kind": "pause",
+    "input_ms": 4460,
+    "end_ms": 3660,
+    "gap_start_ms": 1000,
+    "gap_ms": 900,
+    "offset_from_play_ms": null,
+    "intervention_ms": 0,
+    "sha256": "ef1125fde67deb508ce5d2a2a19fac2c89d49aeb5a210db12155cb8e50680da1",
+    "intervention_sha256": null
+  },
+  {
+    "sample": 8,
+    "kind": "interrupt",
+    "input_ms": 4860,
+    "end_ms": 2420,
+    "gap_start_ms": null,
+    "gap_ms": 0,
+    "offset_from_play_ms": 300,
+    "intervention_ms": 1640,
+    "sha256": "dbbaf0d2cfc6cea2512e8af91edeeaf3114428ad055aa25d69ca51863c374616",
+    "intervention_sha256": "f735d75888e2603874db096fa4dd5e9bd691da1a25603e57d8d08d53d3258883"
+  },
+  {
+    "sample": 9,
+    "kind": "interrupt",
+    "input_ms": 4720,
+    "end_ms": 2160,
+    "gap_start_ms": null,
+    "gap_ms": 0,
+    "offset_from_play_ms": 750,
+    "intervention_ms": 1760,
+    "sha256": "2893498bd29b8665b708db65e0685420496d0df43867aad4a7af1734834f5b1f",
+    "intervention_sha256": "188bdf064809d0cfe8052333fcb3f01a77b0c5489f37d7c61c94c8444c94437d"
+  },
+  {
+    "sample": 10,
+    "kind": "backchannel",
+    "input_ms": 4040,
+    "end_ms": 2820,
+    "gap_start_ms": null,
+    "gap_ms": 0,
+    "offset_from_play_ms": 300,
+    "intervention_ms": 420,
+    "sha256": "ac52201291a69c6b0c717a4371b0fbe7fa9713afc593f0123271c6fcaef2e959",
+    "intervention_sha256": "7c662c66ca35f0ff67c2a2ade19e1f69e6996bf58b1c1232d5ac7e3e82b0b78a"
+  }
+]

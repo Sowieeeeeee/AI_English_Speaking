@@ -29,6 +29,8 @@ class RealtimeSession:
     audio_event: str
     ready_event: str
     close_codes: dict[int, str] = {}
+    auth_errors = {"invalid_api_key", "token_expired", "authentication_error", "401", "403"}
+    quota_errors = {"insufficient_quota", "rate_limit_exceeded", "rate_limit_error", "429"}
     output_rate = 24_000
 
     def __init__(self, send: Callable[[dict], None], *, manual=False, transcribe=False):
@@ -52,6 +54,7 @@ class RealtimeSession:
         self.input_id = None
         self.buffered = False
         self.awaiting = False
+        self.partial_playback = False
         self.state = "opening"
         if self.ready_event == "session.created":
             self._configure()
@@ -85,6 +88,8 @@ class RealtimeSession:
             self.playback = None
 
     def interrupt(self, *, automatic=False):
+        if self.state != "ready":
+            return None
         current = self.playback
         waiting = self.awaiting
         self.awaiting = False
@@ -93,6 +98,7 @@ class RealtimeSession:
         if current is None:
             return "cancelled" if waiting else None
         partial = current.played_samples * 2 < len(current.audio)
+        self.partial_playback = partial or current.generating
         self._drop_playback()
         if current.generating and not automatic:
             self.send({"type": "response.cancel"})
@@ -105,8 +111,16 @@ class RealtimeSession:
 
     def _fail(self, reason: str):
         self._drop_playback()
+        self.awaiting = False
         self.state = "closed"
         return reason
+
+    def rejected(self, epoch: int, http_status: int):
+        if epoch != self.epoch or self.state not in {"opening", "configuring"}:
+            return None
+        if http_status in {401, 403}:
+            return self._fail("auth")
+        return self._fail("quota" if http_status == 429 else "error")
 
     def close(self, epoch: int, code: int):
         if epoch != self.epoch or self.state == "closed":
@@ -127,9 +141,9 @@ class RealtimeSession:
             if kind == "error":
                 error = event["error"]
                 labels = {str(error.get(k, "")).lower() for k in ("type", "code")}
-                if labels & {"invalid_api_key", "token_expired", "authentication_error", "401", "403"}:
+                if labels & self.auth_errors:
                     return self._fail("auth")
-                if labels & {"insufficient_quota", "rate_limit_exceeded", "rate_limit_error", "429"}:
+                if labels & self.quota_errors:
                     return self._fail("quota")
                 return self._fail("error")
             if kind in {"session.idle_timeout", "session.max_duration_reached"}:
@@ -160,11 +174,14 @@ class RealtimeSession:
             if not self.manual:
                 self.awaiting = True
             return None
-        if kind == "conversation.item.input_audio_transcription.completed":
+        if kind in {"conversation.item.input_audio_transcription.completed",
+                    "conversation.item.input_audio_transcription.failed"}:
             item = self._identifier(event["item_id"])
             if not self.transcribe or item != self.input_id or item in self.transcripts:
                 return None
             self.transcripts.add(item)
+            if kind.endswith(".failed"):
+                return "transcript_error"
             return "transcript" if event["transcript"].strip() else "empty_transcript"
         if kind == "response.created":
             rid = self._identifier(event["response"]["id"])
@@ -175,6 +192,7 @@ class RealtimeSession:
                 return None
             self.awaiting = False
             self._drop_playback()
+            self.partial_playback = False
             self.playback = Playback(rid)
             return "started"
         current = self.playback

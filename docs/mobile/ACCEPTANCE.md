@@ -26,7 +26,7 @@ git diff --check
 - **B · Boson**　候选为 [Higgs Realtime 1.5](https://docs.boson.ai/models/higgs-realtime/overview)。[Duplex 教学演示](https://www.boson.ai/blog/higgs-realtime-duplex) 另列，不能把演示功能和分块时长当作 B 的实测结果。按[打断协议](https://docs.boson.ai/models/higgs-realtime/guides/turn-detection-and-interruptions)核对已播放位置。
 - **C · 百炼**　候选为 [Qwen-Omni-Realtime](https://help.aliyun.com/zh/model-studio/realtime)，优先核对 `qwen3.8-omni-flash-realtime` 在目标地域及账号的可用性。记录准确的模型名、接口版本、支持的认证方式和限制。若需换型号须单独标注。
 - **共同契约**　同一用例输入相同的音频内容、语速、静音、角色、材料和回复长度要求。按协议需要重采样并记录。使用本地模拟服务回放连接成功、空转写、音频片段、乱序、重复、断线、打断、限流和认证失败。验证旧事件不播放、不记分、不重复写。模拟音频只用于验证逻辑。
-- **输出物**　C01 交付实验使用说明、固定种子、样本清单、数据格式和统计测试。C02、C03 各交付协议样例与准入记录。计划把新增回归检查放在 `tests/test_realtime_benchmark*.py`，实现后用 `python -m pytest -q tests -k realtime`，再跑完整 Python 测试。真实请求须在单独入口显式启用，默认和持续集成均为关闭。
+- **输出物**　见[实验使用说明](../../experiments/realtime/README.md)、[Higgs](evidence/C02-higgs.md)和[千问](evidence/C03-qwen.md)的协议样例与准入记录。回归检查执行 `python -m pytest -q tests -k realtime`、`node --test tests/realtime-benchmark.test.cjs` 和完整 Python 测试。真实请求须在单独入口显式启用，默认和持续集成均为关闭。
 - **准入记录**　逐家列出查证日期、官方依据、地域、模型、认证方式、是否允许用户长期 Key 在本人设备上使用、是否需可信服务签发临时凭证、转写及手动模式、留存说明、费率和硬限制。每项只记已证实、未确认或不支持。未确认的凭证模式不能默认进入手机正式包。
 
 <a id="d2"></a>

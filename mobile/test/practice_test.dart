@@ -43,7 +43,7 @@ void main() {
       testWidgets(
         '${scene.name} ${mode.name} reaches review without invented learner text',
         (t) async {
-          final book = PracticeBook();
+          final book = PracticeBook.inMemory();
           final reader = Reader();
           await launch(t, book, reader);
           await tap(t, scene.title);
@@ -89,7 +89,7 @@ void main() {
   testWidgets(
     'small phone resumes a paused exercise and deletes only on confirmation',
     (t) async {
-      final book = PracticeBook();
+      final book = PracticeBook.inMemory();
       await launch(t, book, Reader());
       await t.binding.setSurfaceSize(const Size(320, 568));
       await t.pumpAndSettle();
@@ -121,7 +121,7 @@ void main() {
     'missing local voice reveals the prompt and background stops speech',
     (t) async {
       final reader = Reader()..available = false;
-      final book = PracticeBook();
+      final book = PracticeBook.inMemory();
       await launch(t, book, reader);
       await tap(t, '听题练习');
       await tap(t, '开始练习');

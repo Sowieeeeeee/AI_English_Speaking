@@ -1,13 +1,64 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'data/practice_database.dart';
 import 'practice/book.dart';
 import 'practice/reader.dart';
 import 'ui/home.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(CoachApp(book: PracticeBook(), reader: DeviceReader()));
+  runApp(const Startup());
+}
+
+class Startup extends StatefulWidget {
+  const Startup({super.key});
+  @override
+  State<Startup> createState() => _StartupState();
+}
+
+class _StartupState extends State<Startup> {
+  late Future<PracticeBook> _book = _open();
+  late final reader = DeviceReader();
+
+  Future<PracticeBook> _open() async {
+    final db = await PracticeDatabase.open();
+    try {
+      return await PracticeBook.restore(db);
+    } catch (_) {
+      await db.close();
+      rethrow;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _book,
+    builder: (context, snapshot) {
+      if (snapshot.hasData) {
+        return CoachApp(book: snapshot.requireData, reader: reader);
+      }
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: Center(
+            child: snapshot.hasError
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('本机练习记录暂时无法读取。'),
+                      TextButton(
+                        onPressed: () => setState(() => _book = _open()),
+                        child: const Text('重试'),
+                      ),
+                    ],
+                  )
+                : const CircularProgressIndicator(),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class CoachApp extends StatelessWidget {

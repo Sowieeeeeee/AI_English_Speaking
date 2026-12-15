@@ -443,7 +443,7 @@ class _HomeState extends State<Home> {
             SizedBox(height: 8),
             Text('使用固定题目和系统朗读，不调用云端模型。请自行开口回答，应用不录音、不评分。'),
             SizedBox(height: 8),
-            Text('练习记录暂存于内存，关闭应用后清除。'),
+            Text('题目和已提交的回答保存在本机，重启后可以继续练习。未提交的草稿不会保存。'),
           ],
         ),
       ),

@@ -1,0 +1,458 @@
+import 'package:flutter/material.dart';
+
+import '../practice/book.dart';
+import '../practice/lesson.dart';
+import '../practice/reader.dart';
+import 'common.dart';
+import 'practice_page.dart';
+
+class Home extends StatefulWidget {
+  const Home({super.key, required this.book, required this.reader});
+  final PracticeBook book;
+  final PromptReader reader;
+
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  int tab = 0;
+  double rate = .48;
+  Scene? filter;
+  Scene scene = Scene.interview;
+  PracticeMode mode = PracticeMode.guided;
+  bool saving = false;
+  final form = GlobalKey<FormState>();
+  final title = TextEditingController();
+  final role = TextEditingController();
+  final opening = TextEditingController();
+
+  @override
+  void dispose() {
+    title.dispose();
+    role.dispose();
+    opening.dispose();
+    super.dispose();
+  }
+
+  Future<void> open(Practice session) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PracticePage(
+          book: widget.book,
+          reader: widget.reader,
+          rate: rate,
+          initial: session,
+        ),
+      ),
+    );
+  }
+
+  Future<void> start() async {
+    if (saving ||
+        (scene == Scene.custom && !(form.currentState?.validate() ?? false))) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => saving = true);
+    try {
+      final lesson = scene == Scene.custom
+          ? Lesson.custom(title.text, role.text, opening.text)
+          : Lesson.forScene(scene);
+      final session = await widget.book.start(lesson, mode);
+      if (mounted) await open(session);
+    } catch (_) {
+      if (mounted) showFailure(context);
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> remove([Practice? session]) async {
+    final all = session == null;
+    if (!await confirm(
+      context,
+      all ? '清空所有练习？' : '删除这次练习？',
+      all ? '清空' : '删除',
+      '相关题目和回答将从本机移除，无法撤销。',
+    )) {
+      return;
+    }
+    try {
+      if (all) {
+        await widget.book.clear();
+      } else {
+        await widget.book.remove(session.id);
+      }
+    } catch (_) {
+      if (mounted) showFailure(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.book,
+    builder: (context, _) => Scaffold(
+      body: switch (tab) {
+        0 => setup(),
+        1 => history(),
+        _ => settings(),
+      },
+      bottomNavigationBar: NavigationBar(
+        backgroundColor: Colors.white,
+        indicatorColor: const Color(0xffdfebff),
+        selectedIndex: tab,
+        onDestinationSelected: (i) => setState(() => tab = i),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.graphic_eq_rounded),
+            label: '练习',
+          ),
+          NavigationDestination(icon: Icon(Icons.history_rounded), label: '记录'),
+          NavigationDestination(icon: Icon(Icons.tune_rounded), label: '设置'),
+        ],
+      ),
+    ),
+  );
+
+  Widget heading(String text) => Padding(
+    padding: const EdgeInsets.only(top: 4, bottom: 16),
+    child: Text(
+      text,
+      style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+    ),
+  );
+
+  Widget setup() {
+    final pending = widget.book.sessions.where((p) => !p.finished).firstOrNull;
+    final theme = Theme.of(context);
+    return Column(
+      children: [
+        Expanded(
+          child: PageBody(
+            key: const ValueKey('scenes'),
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.graphic_eq_rounded,
+                    color: theme.colorScheme.primary,
+                    size: 30,
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Speaking Coach',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                        letterSpacing: -.4,
+                      ),
+                    ),
+                  ),
+                  const Text(
+                    '本机练习',
+                    style: TextStyle(color: Color(0xff56627a), fontSize: 13),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 22),
+              heading('今天想练什么？'),
+              if (pending != null) ...[
+                Panel(
+                  onTap: () => open(pending),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.play_circle_fill_rounded,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '继续练习 · ${pending.lesson.title}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Text('${pending.index}/${pending.lesson.prompts.length}'),
+                      const Icon(Icons.chevron_right_rounded),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+              for (final s in Scene.values) ...[
+                Semantics(
+                  selected: s == scene,
+                  button: true,
+                  child: Panel(
+                    selected: s == scene,
+                    onTap: () => setState(() => scene = s),
+                    child: Row(
+                      children: [
+                        SceneMark(s),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.title,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 17,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                s.goal,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(
+                          s == scene
+                              ? Icons.check_circle
+                              : Icons.circle_outlined,
+                          color: s == scene
+                              ? theme.colorScheme.primary
+                              : const Color(0xffbcc7d9),
+                          size: 21,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (scene == Scene.custom)
+                Form(
+                  key: form,
+                  child: Column(
+                    children: [
+                      customField(title, '场景名称', '例如，酒店入住', 30),
+                      customField(role, '对方角色', '例如，前台接待员', 30),
+                      customField(
+                        opening,
+                        '英文开场',
+                        'How can I help you today?',
+                        240,
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 10),
+              const Text(
+                '练习方式',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<PracticeMode>(
+                showSelectedIcon: false,
+                expandedInsets: EdgeInsets.zero,
+                segments: const [
+                  ButtonSegment(
+                    value: PracticeMode.guided,
+                    icon: Icon(Icons.article_outlined),
+                    label: Text('看题练习'),
+                  ),
+                  ButtonSegment(
+                    value: PracticeMode.listening,
+                    icon: Icon(Icons.headphones_rounded),
+                    label: Text('听题练习'),
+                  ),
+                ],
+                selected: {mode},
+                onSelectionChanged: (v) => setState(() => mode = v.single),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                mode == PracticeMode.guided
+                    ? '每次 3 题，先开口回答，再看参考表达。'
+                    : '先听英文问题，默认隐藏文字，可随时查看。',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: saving ? null : start,
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: const Text('开始练习'),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget customField(
+    TextEditingController controller,
+    String label,
+    String hint,
+    int max,
+  ) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: TextFormField(
+      controller: controller,
+      maxLength: max,
+      minLines: 1,
+      maxLines: max > 40 ? 3 : 1,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        counterText: '',
+      ),
+      validator: (s) => s == null || s.trim().isEmpty ? '请填写$label' : null,
+    ),
+  );
+
+  Widget history() {
+    final rows = widget.book.sessions.where(
+      (s) => filter == null || s.lesson.scene == filter,
+    );
+    return PageBody(
+      key: const ValueKey('history'),
+      children: [
+        heading('练习记录'),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final item in <Scene?>[null, ...Scene.values])
+              ChoiceChip(
+                label: Text(item?.title ?? '全部'),
+                selected: filter == item,
+                showCheckmark: false,
+                onSelected: (_) => setState(() => filter = item),
+              ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        if (rows.isEmpty) ...[
+          const SizedBox(height: 54),
+          const Icon(Icons.forum_outlined, size: 52, color: Color(0xff8092ad)),
+          const SizedBox(height: 18),
+          const Center(
+            child: Text(
+              '还没有练习记录',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
+          ),
+          Center(
+            child: TextButton(
+              onPressed: () => setState(() => tab = 0),
+              child: const Text('去练习'),
+            ),
+          ),
+        ],
+        for (final r in rows) ...[
+          Panel(
+            onTap: () => open(r),
+            child: Row(
+              children: [
+                SceneMark(r.lesson.scene),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        r.lesson.title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${r.finished ? '已结束' : '可继续'} · ${r.index} 题 · ${r.mode.label}',
+                      ),
+                      Text(
+                        r.started.toLocal().toString().substring(0, 16),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: '删除练习',
+                  onPressed: () => remove(r),
+                  icon: const Icon(Icons.delete_outline),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ],
+    );
+  }
+
+  Widget settings() => PageBody(
+    key: const ValueKey('settings'),
+    children: [
+      heading('设置'),
+      Panel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '英文朗读语速',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<double>(
+              expandedInsets: EdgeInsets.zero,
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: .36, label: Text('慢速')),
+                ButtonSegment(value: .48, label: Text('标准')),
+                ButtonSegment(value: .60, label: Text('快速')),
+              ],
+              selected: {rate},
+              onSelectionChanged: (v) => setState(() => rate = v.single),
+            ),
+            const SizedBox(height: 10),
+            const Text('本次打开应用期间生效。听题需要系统英语语音包。'),
+          ],
+        ),
+      ),
+      const SizedBox(height: 18),
+      const Panel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '本机练习',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+            SizedBox(height: 8),
+            Text('使用固定题目和系统朗读，不调用云端模型。请自行开口回答，应用不录音、不评分。'),
+            SizedBox(height: 8),
+            Text('练习记录暂存于内存，关闭应用后清除。'),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      TextButton.icon(
+        onPressed: widget.book.sessions.isEmpty ? null : () => remove(),
+        icon: const Icon(Icons.delete_outline),
+        label: const Text('清空练习记录'),
+      ),
+    ],
+  );
+}

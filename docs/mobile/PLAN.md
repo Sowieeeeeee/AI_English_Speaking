@@ -40,7 +40,7 @@
 
 ### 建议的模块及接口
 
-[实验目录](../../experiments/realtime/README.md)已建立。以下移动端路径为规划，移动工程从 C05 开始。
+[实验目录](../../experiments/realtime/README.md)与[移动工程](../../mobile/README.md)独立。以下是完整目标，实际状态见[进度表](TRACKER.md)。
 
 - `experiments/realtime/` 只用于实验，负责回放同一批样本、记录时间、比较成本和生成脱敏报告。真实请求须显式开启，默认只用模拟连接。开发机上的测试工具不随 App 发布。
 - `mobile/lib/practice/` 管理练习状态和消息顺序。`mobile/lib/coach/` 管理场景、提示词版本、材料选段、复盘和重练。`mobile/lib/data/` 提供 SQLite 访问和迁移。`mobile/lib/ui/` 管理设置、场景、通话、历史、复盘和重练页面。
@@ -137,7 +137,7 @@
 
 #### C05　移动工程与模拟练习
 
-前置任务 C04　·　人工边界 G2　·　[验收 M0](ACCEPTANCE.md#m0)
+根据 [G2-01](TRACKER.md#approvals)，供应商无关的离线工程与 C04 并行。选择实际模型仍依赖 C04。验收见 [M0](ACCEPTANCE.md#m0)。
 
 按选型决议新建 mobile 工程，记录 SDK 与依赖锁定版本。先构建场景、通话、历史、设置四个入口，接入可脚本驱动的假模型，正式构建移除模拟入口。
 

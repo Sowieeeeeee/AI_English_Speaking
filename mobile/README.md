@@ -1,0 +1,16 @@
+# 英语口语陪练 · 手机端
+
+[开发任务](../docs/mobile/TRACKER.md) · [手机验收](../docs/mobile/ACCEPTANCE.md#m0)
+
+Flutter 3.41.9、Dart 3.11.5，Android 调试包 `com.speakingcoach.practice.dev`。在本目录执行以下命令。
+
+```powershell
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --debug
+```
+
+选择面试、点餐、会议或自定义场景。看题时可点喇叭朗读英文。听题时默认隐藏文字，如本机缺英语语音包，会显示题目。每次可口头自练，或在进入下一题前记下自己的回答。参考表达来自固定脚本。调试版可点“用示例模拟回答”，回看时会单独标记。没有录音、自动转写、联网对话或评分。
+
+应用入口在 [main.dart](lib/main.dart)。[练习内容](lib/practice/lesson.dart)、[本机朗读](lib/practice/reader.dart)与[练习页](lib/ui/practice_page.dart)分开。没有读取仓库根目录的环境变量文件。系统语音服务需要本地英语语音包，请勿把私密资料填入练习题。iOS 工程待 macOS 编译验证。

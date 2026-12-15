@@ -29,19 +29,22 @@ PHRASES = (
 )
 
 
-def synthesize() -> list[bytes]:
+def synthesize_phrases(words: list[str], *, rate=0) -> list[bytes]:
     script = Path(__file__).with_name("synthesize.ps1")
     shell = shutil.which("pwsh.exe")
     if not shell:
         raise RuntimeError("PowerShell 7 is required for the local Windows voice")
-    words = [part for case in PHRASES for part in case]
     proc = subprocess.run(
-        [str(shell), "-NoProfile", "-NonInteractive", "-File", str(script)],
+        [str(shell), "-NoProfile", "-NonInteractive", "-File", str(script), "-Rate", str(rate)],
         input=json.dumps(words).encode("ascii"), capture_output=True, timeout=60,
     )
     if proc.returncode or len(proc.stdout.splitlines()) != len(words):
         raise RuntimeError("local English synthesis unavailable")
     return [base64.b64decode(line, validate=True) for line in proc.stdout.splitlines()]
+
+
+def synthesize() -> list[bytes]:
+    return synthesize_phrases([part for case in PHRASES for part in case])
 
 
 def voiced(frame: bytes) -> bool:

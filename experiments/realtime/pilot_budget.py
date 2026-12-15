@@ -21,6 +21,16 @@ NATURAL_HOLD = 50_000
 NATURAL_CAP = 300_000
 REPEAT = "G1-03"
 REPEAT_START = datetime.fromisoformat("2026-12-14T21:28:00+08:00")
+COMPARE = "G1-04"
+COMPARE_START = datetime.fromisoformat("2026-12-15T17:13:00+08:00")
+COMPARE_END = COMPARE_START + timedelta(hours=2)
+COMPARE_MODES = {
+    ("B", "bounded"): (2, 6, 7, 8, 9, 10),
+    ("C", "bounded"): (2, 6, 7),
+    ("D", "transcript"): (2, 6, 7),
+    ("D", "coach"): (2, 6, 7),
+}
+OMNI_MAX_OUTPUT = 96
 # Currency, route limit, amount held before the next attempt.
 LIMITS = {
     "A": ("CNY", 1_000_000, 100_000),
@@ -44,7 +54,12 @@ def repeat_active(now=None):
     return REPEAT_START <= now and active(now)
 
 
-def repeat_hold(route, mode, number):
+def compare_active(now=None):
+    now = now or datetime.now(timezone.utc)
+    return COMPARE_START <= now and now + timedelta(seconds=30) <= COMPARE_END
+
+
+def repeat_hold(route, mode, number, *, approval=REPEAT):
     allowed = {
         ("A", "web"): range(1, 10),
         ("B", "semantic"): NATURAL_CASES,
@@ -52,8 +67,12 @@ def repeat_hold(route, mode, number):
         ("B", "local"): range(1, 11), ("C", "local"): range(1, 11),
         ("B", "buffered"): range(8, 11), ("B", "pause"): range(8, 11),
     }
-    if type(number) is not int or number not in allowed.get((route, mode), ()):
+    if approval == COMPARE:
+        allowed = COMPARE_MODES
+    if approval not in (REPEAT, COMPARE) or type(number) is not int or number not in allowed.get((route, mode), ()):
         raise ValueError("unsupported repeatable experiment")
+    if route == "D":
+        return "CNY", 1_000_000
     currency, _, hold = LIMITS[route]
     return currency, NATURAL_HOLD if mode == "semantic" else hold
 
@@ -75,27 +94,51 @@ class Ledger:
         finally:
             lock.unlink()
 
-    def reserve_repeat(self, route, mode, number, now=None):
-        if not repeat_active(now):
+    @classmethod
+    def _check_comparison(cls, db, route):
+        prior = db.execute(
+            "SELECT inputs,outputs FROM repeat_attempts WHERE approval=? AND route=?",
+            (COMPARE, route),
+        )
+        for inputs, outputs in prior:
+            cls.validate_usage(route, inputs, outputs)
+
+    def comparison_pending(self, route):
+        if not self.path.is_file():
+            return False
+        with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='repeat_attempts'").fetchone():
+                return False
+            try:
+                self._check_comparison(db, route)
+            except ValueError:
+                return True
+        return False
+
+    def reserve_repeat(self, route, mode, number, now=None, *, approval=REPEAT):
+        window = compare_active if approval == COMPARE else repeat_active
+        if not window(now):
             raise ValueError("outside repeat approval window")
-        currency, held = repeat_hold(route, mode, number)
+        currency, held = repeat_hold(route, mode, number, approval=approval)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path, timeout=0)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("""CREATE TABLE IF NOT EXISTS repeat_attempts (
                 attempt INTEGER PRIMARY KEY, approval TEXT, route TEXT, mode TEXT, sample INTEGER,
                 currency TEXT, held INTEGER, status TEXT, inputs INTEGER, outputs INTEGER)""")
+            if approval == COMPARE:
+                self._check_comparison(db, route)
             return db.execute(
                 "INSERT INTO repeat_attempts (approval,route,mode,sample,currency,held) VALUES (?,?,?,?,?,?)",
-                (REPEAT, route, mode, number, currency, held),
+                (approval, route, mode, number, currency, held),
             ).lastrowid
 
-    def finish_repeat(self, attempt, status, usage):
+    def finish_repeat(self, attempt, status, usage, *, approval=REPEAT):
         with closing(sqlite3.connect(self.path, timeout=0)) as db, db:
             result = db.execute(
                 "UPDATE repeat_attempts SET status=?, inputs=?, outputs=? "
                 "WHERE attempt=? AND approval=? AND status IS NULL",
-                (status, usage.get("input_tokens"), usage.get("output_tokens"), attempt, REPEAT),
+                (status, usage.get("input_tokens"), usage.get("output_tokens"), attempt, approval),
             )
             if result.rowcount != 1:
                 raise ValueError("unmatched repeat reservation")
@@ -210,8 +253,10 @@ class Ledger:
 
     @staticmethod
     def validate_usage(route, inputs, outputs):
-        if route not in ("B", "C") or any(type(v) is not int or v <= 0 for v in (inputs, outputs)):
+        if route not in ("B", "C", "D") or any(type(v) is not int or v <= 0 for v in (inputs, outputs)):
             raise ValueError("no reliable usage")
+        if route == "D" and (inputs > 991808 or outputs > OMNI_MAX_OUTPUT):
+            raise ValueError("unexpected Omni usage")
         if route == "B" and (inputs > 16384 or outputs > 512 or 3 * inputs + 18 * outputs > 4 * LIMITS["B"][2]):
             raise ValueError("usage exceeds pilot plan")
         if route == "C" and (inputs > 196608 or outputs > 65536):

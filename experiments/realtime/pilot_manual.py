@@ -9,7 +9,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from .higgs import HiggsSession
 from .local_turn import chunks_until_end, classify, observe_interruption, wait_until
 from .pilot_a import DirectSocket, safe_code
-from .pilot_budget import MANUAL, Ledger, active
+from .pilot_budget import COMPARE, MANUAL, Ledger, active, compare_active
 from .pilot_player import StreamPlayer
 from .pilot_samples import MS, PROMPT, verified_samples
 from .qwen import QwenSession
@@ -165,15 +165,26 @@ async def manual_turn(ws, session, outbox, case, player, report, *, local=False)
         report["requested"] = True
         await ws.send(json.dumps(create))
 
-    if local and case.intervention:
-        try:
-            async with asyncio.TaskGroup() as tasks:
-                tasks.create_task(observe_interruption(case, player, session, flush, report))
-                await receive_audio(receive, session, player, report, origin, deadline)
-        except ExceptionGroup as errors:
-            raise errors.exceptions[0]
-    else:
-        await receive_audio(receive, session, player, report, origin, deadline)
+    try:
+        if local and case.intervention:
+            try:
+                async with asyncio.TaskGroup() as tasks:
+                    tasks.create_task(observe_interruption(case, player, session, flush, report))
+                    await receive_audio(receive, session, player, report, origin, deadline)
+            except ExceptionGroup as errors:
+                raise errors.exceptions[0]
+        else:
+            await receive_audio(receive, session, player, report, origin, deadline)
+    finally:
+        if report.get("mode") == "bounded" and "rx_ms" in report and "done_ms" not in report:
+            # An interrupted stream can have audible data but cannot count as a completed reply.
+            report["partial_output_ms"] = round(len(player.audio) / 48, 2)
+            report["partial_starved_ms"] = round(player.starved / 24, 2)
+            report["buffer_release"] = player.buffer_release
+            if player.first_write is not None:
+                report["partial_startup_wait_ms"] = round((player.first_write - origin) * 1000 - report["rx_ms"], 2)
+            if player.first_voice is not None:
+                report["partial_first_voice_ms"] = round((player.first_voice - origin) * 1000 - case.end_ms, 2)
     return origin
 
 
@@ -201,6 +212,9 @@ async def receive_audio(receive, session, player, report, origin, deadline):
                 raise ValueError("output exceeds 12 seconds")
             report.setdefault("rx_ms", playback.rx_ms)
             player.feed(playback.audio[len(player.audio):])
+            if report.get("mode") == "bounded":
+                report["audio_chunks"] = report.get("audio_chunks", 0) + 1
+                report["last_audio_ms"] = elapsed(origin)
             report["phase"] = "audio_output"
         elif event == "completed" or ("halt_ms" in report and message["type"] == "response.done"):
             if message["response"]["status"] not in {"completed", "cancelled"}:
@@ -222,7 +236,8 @@ async def measure(route, case, values, player, report, *, local=False):
         session = QwenSession(outbox.append, manual=True)
         key = values["G1_DASHSCOPE_API_KEY"]
         endpoint = session.endpoint(values["G1_DASHSCOPE_WORKSPACE_ID"])
-    if not active():
+    window = compare_active if report.get("approval") == COMPARE else active
+    if not window():
         raise TimeoutError
     report["phase"] = "connect"
     start = time.perf_counter()
@@ -255,6 +270,9 @@ async def measure(route, case, values, player, report, *, local=False):
         report["status"] = "no_audio"
         return
     report["write_ms"] = round((player.first_write - origin) * 1000, 2)
+    if report.get("mode") == "bounded":
+        report["startup_wait_ms"] = round(report["write_ms"] - report["rx_ms"], 2)
+        report["buffer_release"] = player.buffer_release
     report["play_ms"] = round((player.first_voice - origin) * 1000, 2)
     report["first_voice_ms"] = round(report["play_ms"] - case.end_ms, 2)
     report["status"] = classify(case, report) if local else "ok"

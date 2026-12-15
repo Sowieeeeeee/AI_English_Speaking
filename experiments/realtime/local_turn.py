@@ -6,7 +6,7 @@ import time
 from .pilot_samples import FRAME, MS, voiced
 
 
-def chunks_until_end(pcm):
+def chunks_until_end(pcm, *, long_silence_ms=600):
     """Stream through the first endpoint. Give a short unfinished phrase more time."""
     start = last = None
     for pos in range(0, 12000 * MS, FRAME):
@@ -17,7 +17,7 @@ def chunks_until_end(pcm):
                 start = pos
             last = pos + FRAME
         elif last is not None:
-            wait_ms = 1000 if last - start < 1800 * MS else 600
+            wait_ms = 1000 if last - start < 1800 * MS else long_silence_ms
             if pos + FRAME - last >= wait_ms * MS:
                 return
     raise ValueError("no local endpoint within input limit")

@@ -17,7 +17,7 @@ from dotenv import dotenv_values
 from backend.app.services.asr import valid_qwen_key
 
 from .measure import Trial
-from .pilot_budget import APPROVAL, FIRST_RETRY, FULL_HOLD, MANUAL, REPEAT, ROOT, Ledger, active
+from .pilot_budget import APPROVAL, COMPARE, FIRST_RETRY, FULL_HOLD, MANUAL, REPEAT, ROOT, Ledger, active, compare_active
 from .pilot_observation import interrupt, resume, send_frames
 from .pilot_samples import PHRASES, baseline_commit_ms, verified_samples
 from .qwen import QwenSession
@@ -40,8 +40,9 @@ def settings():
     }
 
 
-def preflight(values, *, rates_verified=False, manual=False):
-    if not active():
+def preflight(values, *, rates_verified=False, manual=False, approval=None):
+    window = compare_active if approval == COMPARE else active
+    if not window():
         return {route: ["outside_approval_window"] for route in "ABC"}
     blockers = {
         "A": [],
@@ -277,22 +278,23 @@ def record_web_turn(sample, models, result):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--route", choices=["A", "B", "C"], default="A")
-    parser.add_argument("--mode", choices=["web", "manual", "local", "semantic", "buffered", "pause"],
-                        help="G1-03 only")
-    parser.add_argument("--live", choices=[APPROVAL, FIRST_RETRY, FULL_HOLD, MANUAL, REPEAT], help="submit one case")
+    parser.add_argument("--route", choices=["A", "B", "C", "D"], default="A")
+    parser.add_argument("--mode", choices=["web", "manual", "local", "semantic", "buffered", "pause",
+                                           "bounded", "transcript", "coach"])
+    parser.add_argument("--live", choices=[APPROVAL, FIRST_RETRY, FULL_HOLD, MANUAL, REPEAT, COMPARE],
+                        help="submit one case")
     parser.add_argument("--sample", type=int, choices=range(1, 11), default=1)
     parser.add_argument("--beijing-rates-verified", action="store_true",
                         help="account rates, taxes and caps were checked against G1")
     args = parser.parse_args()
     logging.disable(logging.CRITICAL)
     try:
-        if args.live in (None, REPEAT):
+        if args.live in (None, REPEAT, COMPARE):
             from .pilot_repeat import run_repeat
             result = run_repeat(args.route, args.mode, args.sample, live=args.live,
                                 rates_verified=args.beijing_rates_verified)
         elif args.mode:
-            parser.error("--mode requires G1-03")
+            parser.error("--mode requires G1-03 or G1-04")
         else:
             result = run(args.live, rates_verified=args.beijing_rates_verified, sample_number=args.sample,
                          route=args.route)

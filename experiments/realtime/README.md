@@ -35,19 +35,29 @@ node --test tests/realtime-benchmark.test.cjs
 
 ## G1 专用检查和单次执行
 
-当前预检使用 [G1-03](../../docs/mobile/G1-REPEAT.md)。Windows、Python 3.12、PowerShell 7、Microsoft Zira Desktop。下面的命令只检查配置，不发包。
+Windows、Python 3.12、PowerShell 7、Microsoft Zira Desktop。按路线与模式匹配实验批次，过期后停止读取凭证。下面的命令预检 [G1-04](../../docs/mobile/G1-OMNI.md)，不发包。
 
 ```powershell
-.\.venv\Scripts\python.exe -m experiments.realtime.pilot
+.\.venv\Scripts\python.exe -m experiments.realtime.pilot --route D --mode transcript --sample 2 --beijing-rates-verified
+.\.venv\Scripts\python.exe -m experiments.realtime.pilot --route D --mode coach --sample 7 --beijing-rates-verified
+.\.venv\Scripts\python.exe -m experiments.realtime.pilot --route C --mode bounded --sample 7 --beijing-rates-verified
 ```
 
-实验只从本机进程或项目根已忽略的 `.env` 读取设置。A、C 用 `G1_DASHSCOPE_API_KEY`。默认只读取专用测试密钥。经账号持有人同意共用应用的测试 Key 时，可显式填写 `G1_DASHSCOPE_API_KEY=${ASR_API_KEY}`。留空不会自动读取应用凭证。请勿在命令行、聊天、截图、日志或 Git 中放入密钥。
+实验只从本机进程或项目根已忽略的 `.env` 读取设置。A、C、D 用 `G1_DASHSCOPE_API_KEY`。默认只读取专用测试密钥。经账号持有人同意共用应用的测试 Key 时，可显式填写 `G1_DASHSCOPE_API_KEY=${ASR_API_KEY}`。留空不会自动读取应用凭证。请勿在命令行、聊天、截图、日志或 Git 中放入密钥。
 
 北京专属地址格式为 `https://<业务空间ID>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`。将完整地址填在 Web 配置 `ASR_BASE_URL`，只将主机名第一个点之前的部分填入 `G1_DASHSCOPE_WORKSPACE_ID`。C 必须填写业务空间 ID。数字密钥 ID、把 URL 填到 Key 栏等错误会在发包前被拦截。B 优先读取 `G1_BOSON_API_KEY`，未填写时读取 `BosonAI_API_KEY`。本地预检不验证账号权限。
 
-### G1-03 可重复小样
+### G1-04 普通版与实时版
 
-以下命令默认只预检。明确加上 `--live G1-03` 才会按当前授权发送该样本一次，可能产生费用。A 和 C 另需 `--beijing-rates-verified`。授权到期后返回 `outside_approval_window`，不会读取密钥或发送数据。
+C 和 D 需要同一个北京业务空间 ID。D 使用 [Omni Flash 普通版](pilot_omni.py)处理单声道 WAV，`transcript` 独立转写并按词核对，`coach` 直接根据音频生成追问，记录文字首段与末段，收齐后由本机语音朗读。D 没有模型音频首包。B、C 的 `bounded` 模式使用本地判停及流式播放，120 ms 音频目标和 80 ms 等待上限分开计量。
+
+本次真实试验逐条附加 `--live G1-04`。不自动重试。B、C、D 分路线记账，同批某一路缺少可信用量时返回 `previous_usage_unverified`，不影响其余路线。未完成响应的 `partial_*` 只供诊断。详见[实测结果](../../docs/mobile/evidence/C04l-omni.md)。
+
+运行 `.\.venv\Scripts\python.exe -m experiments.realtime.endpoint_probe` 可离线复核 18 个新组合的提交位置。新句子只供离线验证，真实入口始终重新核对冻结样本指纹。
+
+### G1-03 可重复小样（历史）
+
+以下命令默认只预检。[G1-03](../../docs/mobile/G1-REPEAT.md) 已到期。原命令显式加上 `--live G1-03` 时曾发送该样本一次，A 和 C 另需 `--beijing-rates-verified`。过期后返回 `outside_approval_window`，不会读取密钥或发送数据。
 
 ```powershell
 .\.venv\Scripts\python.exe -m experiments.realtime.pilot --route B --mode local --sample 7

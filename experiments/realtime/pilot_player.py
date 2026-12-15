@@ -21,6 +21,9 @@ class StreamPlayer:
         self.change = None
         self.gain_times = {}
         self.buffer_ms = 0
+        self.wait_limit_ms = None
+        self.first_feed = None
+        self.buffer_release = None
         self.resume_origin = None
 
     def __enter__(self):
@@ -46,6 +49,8 @@ class StreamPlayer:
     def feed(self, pcm):
         if self.finished or len(self.audio) + len(pcm) > 576000 or len(pcm) % 2:
             raise ValueError("unexpected audio")
+        if pcm and self.first_feed is None:
+            self.first_feed = time.perf_counter()
         self.audio.extend(pcm)
 
     def set_gain(self, action, origin):
@@ -83,8 +88,6 @@ class StreamPlayer:
         now = time.perf_counter()
         output[:] = bytes(frames * 2)
         available = len(self.audio) - self.position
-        if self.first_write is None and not self.finished and available < self.buffer_ms * 48:
-            return
         size = min(frames * 2, available)
         if self.first_write and status.output_underflow:
             self.underflows += 1
@@ -94,6 +97,15 @@ class StreamPlayer:
             return
         if not size:
             return
+        if self.first_write is None and self.buffer_ms:
+            if available >= self.buffer_ms * 48:
+                self.buffer_release = "filled"
+            elif self.finished:
+                self.buffer_release = "finished"
+            elif self.wait_limit_ms is not None and now >= self.first_feed + self.wait_limit_ms / 1000:
+                self.buffer_release = "deadline"
+            else:
+                return
         block = bytes(self.audio[self.position:self.position + size])
         dac = now + max(0, timing.outputBufferDacTime - timing.currentTime)
         output[:size] = self._apply_gain(block, dac)

@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import sqlite3
@@ -107,11 +108,15 @@ class Connection:
             self.emit("response.output_audio.delta" if self.route == "B" else "response.audio.delta",
                       item_id="item", response_id="one", content_index=0,
                       delta=base64.b64encode(audio).decode())
+            if self.mode == "stalled":
+                return
             usage = {} if self.mode == "missing" else {"input_tokens": 111, "output_tokens": 78}
             self.emit("response.done", response={"id": "one", "status": "completed", "usage": usage,
                                                  "output": ["private-value"]})
 
     async def recv(self):
+        if self.mode == "stalled" and not self.inbox:
+            raise TimeoutError
         return self.inbox.pop(0)
 
 
@@ -177,6 +182,20 @@ def test_unverified_or_missing_result_blocks_next_turn(session, monkeypatch, mod
         assert result["provider_code"] == "InvalidApiKey"
     if mode == "long":
         assert result["status"] == "audio_limit"
+
+
+def test_timeout_after_audio_keeps_partial_metrics_separate(session, monkeypatch):
+    monkeypatch.setattr(manual, "compare_active", lambda: True)
+    connection = Connection("B", "stalled")
+    monkeypatch.setattr(manual, "DirectSocket", lambda *a, **kw: connection)
+    report = {"approval": budget.COMPARE, "mode": "bounded"}
+    with pytest.raises(TimeoutError):
+        asyncio.run(manual.measure("B", session, pilot.settings(), Player(), report))
+    assert report["phase"] == "audio_output" and report["audio_chunks"] == 1
+    assert report["partial_output_ms"] == 20 and report["last_audio_ms"] >= report["rx_ms"]
+    assert "partial_first_voice_ms" in report and "partial_startup_wait_ms" in report
+    assert "first_voice_ms" not in report and "usage" not in report
+    assert "private-value" not in json.dumps(report)
 
 
 def test_manual_never_uses_other_approval_or_starts_without_rates(session):

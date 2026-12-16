@@ -19,6 +19,8 @@
 
 - **C06a · Android BYOK 安全存储**　设置页支持千问和 BosonAI 的临时使用、Keystore 加密保存、载入、替换和删除。密钥不入 SQLite、不写日志、不接真实网络。`flutter analyze` 无问题，Flutter 22 项测试通过，Android 调试包 v2 签名检查通过。真机 Keystore、供应商鉴权和 HTTPS/WSS 尚未验证。[验收记录](evidence/C06a-credentials.md)
 
+- **C06b · 固定 WSS 目标策略**　新增千问北京业务空间和 BosonAI 官方实时地址的白名单构造与校验，拒绝任意主机、端口、路径、片段和模型参数。新增 4 项 endpoint policy 测试，Flutter 共 26 项通过。未连接真实网络。[验收记录](evidence/C06a-credentials.md)
+
 ## 2026-12-14
 
 - **C00 · `85e2b54`**　归档开发方案、进度和验收规则。原版测试 93 项通过。[基线记录](evidence/C00-baseline.md)

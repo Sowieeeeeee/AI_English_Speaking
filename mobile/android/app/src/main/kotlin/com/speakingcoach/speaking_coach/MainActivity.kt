@@ -19,7 +19,6 @@ import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import kotlin.concurrent.thread
@@ -70,7 +69,6 @@ class MainActivity : FlutterActivity() {
                 result.success(null)
             }
             "hasCredential" -> result.success(hasCredential(call.argument<String>("provider")))
-            "loadCredential" -> loadCredential(call, result)
             "saveCredential" -> saveCredential(call, result)
             "deleteCredential" -> deleteCredential(call, result)
             else -> result.notImplemented()
@@ -86,43 +84,6 @@ class MainActivity : FlutterActivity() {
             } catch (_: Exception) {
                 false
             }
-    }
-
-    private fun loadCredential(call: MethodCall, result: MethodChannel.Result) {
-        val provider = call.argument<String>("provider")?.trim()
-        if (provider.isNullOrEmpty()) {
-            result.error("INVALID_CREDENTIAL", "供应商不能为空", null)
-            return
-        }
-        try {
-            val packed = getSharedPreferences(CREDENTIALS, MODE_PRIVATE)
-                .getString(provider, null) ?: run {
-                result.success(null)
-                return
-            }
-            val bytes = Base64.decode(packed, Base64.NO_WRAP)
-            if (bytes.size <= 12) {
-                result.error("SECURE_STORAGE", "本机密钥数据无效", null)
-                return
-            }
-            val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-            val secret = keyStore.getKey(KEY_PREFIX + provider, null) as? SecretKey
-                ?: run {
-                    result.error("SECURE_STORAGE", "本机密钥不可用", null)
-                    return
-                }
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(
-                Cipher.DECRYPT_MODE,
-                secret,
-                GCMParameterSpec(128, bytes.copyOfRange(0, 12)),
-            )
-            result.success(
-                cipher.doFinal(bytes.copyOfRange(12, bytes.size)).toString(Charsets.UTF_8),
-            )
-        } catch (error: Exception) {
-            result.error("SECURE_STORAGE", "读取安全凭证失败", error.javaClass.simpleName)
-        }
     }
 
     private fun saveCredential(call: MethodCall, result: MethodChannel.Result) {

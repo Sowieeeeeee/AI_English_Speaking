@@ -69,8 +69,12 @@ class _HomeState extends State<Home> {
   Future<void> refreshCredential() async {
     final store = widget.credentials;
     if (store == null) return;
-    final saved = await store.hasSaved(provider);
-    if (mounted) setState(() => credentialSaved = saved);
+    try {
+      final saved = await store.hasSaved(provider);
+      if (mounted) setState(() => credentialSaved = saved);
+    } on CredentialStoreException catch (error) {
+      if (mounted) setState(() => credentialMessage = error.message);
+    }
   }
 
   Future<void> saveCredential() async {
@@ -92,26 +96,6 @@ class _HomeState extends State<Home> {
         credentialSaved = rememberKey;
         credentialMessage = rememberKey ? '已加密保存到本机。' : '仅本次打开应用可用。';
         apiKey.clear();
-      });
-    } on CredentialStoreException catch (error) {
-      if (mounted) setState(() => credentialMessage = error.message);
-    } finally {
-      if (mounted) setState(() => credentialBusy = false);
-    }
-  }
-
-  Future<void> loadCredential() async {
-    final store = widget.credentials;
-    if (store == null || credentialBusy) return;
-    setState(() {
-      credentialBusy = true;
-      credentialMessage = null;
-    });
-    try {
-      final key = await store.loadSaved(provider);
-      if (!mounted) return;
-      setState(() {
-        credentialMessage = key == null ? '没有可用的已保存密钥。' : '已载入本次会话，密钥不会显示。';
       });
     } on CredentialStoreException catch (error) {
       if (mounted) setState(() => credentialMessage = error.message);
@@ -205,11 +189,6 @@ class _HomeState extends State<Home> {
                     : saveCredential,
                 child: const Text('保存密钥'),
               ),
-              if (credentialSaved)
-                OutlinedButton(
-                  onPressed: credentialBusy ? null : loadCredential,
-                  child: const Text('载入已保存'),
-                ),
               if (credentialSaved)
                 TextButton(
                   onPressed: credentialBusy ? null : deleteCredential,

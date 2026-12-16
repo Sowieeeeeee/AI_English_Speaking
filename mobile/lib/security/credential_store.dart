@@ -15,7 +15,6 @@ abstract class CredentialStore {
 
   Future<void> useForSession(CredentialProvider provider, String key);
   Future<bool> hasSaved(CredentialProvider provider);
-  Future<String?> loadSaved(CredentialProvider provider);
   Future<void> save(CredentialProvider provider, String key);
   Future<void> delete(CredentialProvider provider);
   void clearSession();
@@ -51,25 +50,8 @@ class DeviceCredentialStore implements CredentialStore {
           false;
     } on MissingPluginException {
       return false;
-    } on PlatformException {
-      return false;
-    }
-  }
-
-  @override
-  Future<String?> loadSaved(CredentialProvider provider) async {
-    clearSession();
-    try {
-      final key = await _channel.invokeMethod<String>('loadCredential', {
-        'provider': provider.id,
-      });
-      if (key == null || key.isEmpty) return null;
-      await useForSession(provider, key);
-      return key;
-    } on MissingPluginException {
-      return null;
     } on PlatformException catch (error) {
-      throw CredentialStoreException(error.message ?? '读取安全凭证失败');
+      throw CredentialStoreException(error.message ?? '安全存储不可用');
     }
   }
 
@@ -138,13 +120,6 @@ class MemoryCredentialStore implements CredentialStore {
   @override
   Future<bool> hasSaved(CredentialProvider provider) async =>
       saved.contains(provider);
-
-  @override
-  Future<String?> loadSaved(CredentialProvider provider) async {
-    clearSession();
-    if (!saved.contains(provider)) return null;
-    return null;
-  }
 
   @override
   Future<void> save(CredentialProvider provider, String key) async {

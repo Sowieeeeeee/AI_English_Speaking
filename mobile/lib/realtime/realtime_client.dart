@@ -96,16 +96,20 @@ class RealtimeClient {
     await _transport.sendAudio(Uint8List.fromList(pcm16));
   }
 
-  Future<int> commit() async {
+  Future<int> commit({int? turnId}) async {
     _requireReady();
-    final turn = ++_turn;
+    final turn = turnId ?? (_turn + 1);
+    if (turn <= _turn) {
+      throw const RealtimeClientException('话轮序号必须递增');
+    }
     await _transport.commit(turnId: turn);
+    _turn = turn;
     return turn;
   }
 
-  Future<void> interrupt() async {
+  Future<void> interrupt({int? turnId}) async {
     _requireReady();
-    final turn = _turn;
+    final turn = turnId ?? _turn;
     _clearAudio();
     await _transport.interrupt(turnId: turn);
   }

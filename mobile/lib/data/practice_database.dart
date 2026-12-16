@@ -22,7 +22,7 @@ class PracticeDatabase {
     final db = await dbFactory.openDatabase(
       location,
       options: OpenDatabaseOptions(
-        version: 3,
+        version: 4,
         onCreate: (db, version) => migrate(db, 0, version),
         onUpgrade: migrate,
       ),
@@ -64,6 +64,16 @@ class PracticeDatabase {
         started INTEGER NOT NULL,
         updated INTEGER NOT NULL,
         PRIMARY KEY(session_id, turn_id)
+      )''');
+    }
+    if (from < 4 && to >= 4) {
+      await db.execute('''CREATE TABLE realtime_turn_events (
+        session_id TEXT NOT NULL,
+        turn_id INTEGER NOT NULL CHECK(turn_id > 0),
+        generation INTEGER NOT NULL CHECK(generation > 0),
+        event_id TEXT NOT NULL,
+        received INTEGER NOT NULL,
+        PRIMARY KEY(session_id, turn_id, event_id)
       )''');
     }
   }
@@ -183,6 +193,11 @@ class PracticeDatabase {
       where: id == null ? null : 'session_id = ?',
       whereArgs: args,
     );
+    await tx.delete(
+      'realtime_turn_events',
+      where: id == null ? null : 'session_id = ?',
+      whereArgs: args,
+    );
   });
 
   Future<bool> beginRealtimeTurn({
@@ -237,18 +252,25 @@ class PracticeDatabase {
     return _db.transaction((tx) async {
       final rows = await tx.query(
         'realtime_turns',
-        columns: const ['status', 'last_event_id'],
+        columns: const ['status'],
         where: 'session_id = ? AND turn_id = ? AND generation = ?',
         whereArgs: [sessionId, turnId, generation],
         limit: 1,
       );
       if (rows.isEmpty) return false;
-      if (rows.single['last_event_id'] == eventId ||
-          RealtimeTurnStatus.values
-              .byName(rows.single['status'] as String)
-              .terminal) {
+      if (RealtimeTurnStatus.values
+          .byName(rows.single['status'] as String)
+          .terminal) {
         return false;
       }
+      final insertedEvent = await tx.insert('realtime_turn_events', {
+        'session_id': sessionId,
+        'turn_id': turnId,
+        'generation': generation,
+        'event_id': eventId,
+        'received': (updated ?? DateTime.now()).microsecondsSinceEpoch,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      if (insertedEvent == 0) return false;
       final values = <String, Object?>{
         'last_event_id': eventId,
         'updated': (updated ?? DateTime.now()).microsecondsSinceEpoch,

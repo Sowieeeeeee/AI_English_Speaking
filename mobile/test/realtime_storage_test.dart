@@ -64,6 +64,16 @@ void main() {
         await db.updateRealtimeTurn(
           sessionId: id,
           turnId: 1,
+          generation: 4,
+          eventId: 'transcript-1',
+          status: RealtimeTurnStatus.waiting,
+        ),
+        isFalse,
+      );
+      expect(
+        await db.updateRealtimeTurn(
+          sessionId: id,
+          turnId: 1,
           generation: 3,
           eventId: 'stale',
           status: RealtimeTurnStatus.failed,

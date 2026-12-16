@@ -18,7 +18,7 @@ class RealtimeTurnCoordinator {
   final RealtimeClient _client;
   final PracticeDatabase _database;
   late final StreamSubscription<RealtimeEvent> _events;
-  Future<void> _eventWrites = Future<void>.value();
+  Future<void> _writeQueue = Future<void>.value();
   Object? _eventWriteError;
   StackTrace? _eventWriteStack;
   String? _sessionId;
@@ -37,7 +37,7 @@ class RealtimeTurnCoordinator {
     _ensureOpen();
     await flushPendingWrites();
     if (_turnId != null) {
-      if (_terminalPending) await _eventWrites;
+      if (_terminalPending) await _writeQueue;
       if (_turnId != null) {
         throw const RealtimeTurnCoordinatorException('话轮已经开始');
       }
@@ -93,15 +93,22 @@ class RealtimeTurnCoordinator {
       if (committed != turnId) {
         throw const RealtimeTurnCoordinatorException('话轮序号不一致');
       }
-      await _database.updateRealtimeTurn(
-        sessionId: sessionId,
-        turnId: turnId,
-        generation: generation,
-        eventId: 'local:commit:$turnId',
-        status: RealtimeTurnStatus.waiting,
+      await _awaitQueuedWrites();
+      await _enqueueWrite(
+        () => _database.updateRealtimeTurn(
+          sessionId: sessionId,
+          turnId: turnId,
+          generation: generation,
+          eventId: 'local:commit:$turnId',
+          status: RealtimeTurnStatus.waiting,
+        ),
       );
     } catch (error) {
-      await _markFailed('local:commit-failed:$turnId');
+      try {
+        await _markFailed('local:commit-failed:$turnId');
+      } catch (_) {
+        // Preserve the transport or protocol error for the caller.
+      }
       rethrow;
     }
   }
@@ -114,26 +121,35 @@ class RealtimeTurnCoordinator {
     try {
       await _client.interrupt(turnId: turnId);
     } finally {
-      await _database.updateRealtimeTurn(
-        sessionId: sessionId,
-        turnId: turnId,
-        generation: generation,
-        eventId: 'local:cancel:$turnId',
-        status: RealtimeTurnStatus.cancelled,
-      );
-      _clearActive();
+      try {
+        await _awaitQueuedWrites();
+        await _enqueueWrite(
+          () => _database.updateRealtimeTurn(
+            sessionId: sessionId,
+            turnId: turnId,
+            generation: generation,
+            eventId: 'local:cancel:$turnId',
+            status: RealtimeTurnStatus.cancelled,
+          ),
+        );
+      } finally {
+        _clearActive();
+      }
     }
   }
 
   Future<bool> markPlayed(int playedMs) async {
     _ensureActive();
     if (playedMs < 0) throw ArgumentError('播放时长不能为负数');
-    return _database.updateRealtimeTurn(
-      sessionId: _sessionId!,
-      turnId: _turnId!,
-      generation: _generation!,
-      eventId: 'local:played:$playedMs',
-      playedMs: playedMs,
+    await _awaitQueuedWrites();
+    return _enqueueWrite(
+      () => _database.updateRealtimeTurn(
+        sessionId: _sessionId!,
+        turnId: _turnId!,
+        generation: _generation!,
+        eventId: 'local:played:$playedMs',
+        playedMs: playedMs,
+      ),
     );
   }
 
@@ -153,7 +169,7 @@ class RealtimeTurnCoordinator {
   Future<void> flushPendingWrites() async {
     // StreamController delivers accepted events on the next microtask.
     await Future<void>.delayed(Duration.zero);
-    await _eventWrites;
+    await _awaitQueuedWrites();
     final error = _eventWriteError;
     if (error != null) {
       Error.throwWithStackTrace(error, _eventWriteStack ?? StackTrace.current);
@@ -180,51 +196,57 @@ class RealtimeTurnCoordinator {
       RealtimeEventType.ready || RealtimeEventType.audioDelta => null,
     };
     if (status?.terminal == true) _terminalPending = true;
-    final previous = _eventWrites;
-    _eventWrites = () async {
-      try {
-        await previous;
-      } catch (_) {
-        // Keep the queue moving so a later terminal event still gets a chance
-        // to persist. The original error is reported by flushPendingWrites.
-      }
-      try {
-        await _database.updateRealtimeTurn(
-          sessionId: sessionId,
-          turnId: turnId,
-          generation: generation,
-          eventId: event.eventId,
-          status: status,
-          userTranscript: event.type == RealtimeEventType.transcript
-              ? event.text
-              : null,
-          assistantText: event.type == RealtimeEventType.completed
-              ? event.text
-              : null,
-        );
-      } catch (error, stack) {
-        _eventWriteError ??= error;
-        _eventWriteStack ??= stack;
-      } finally {
-        if (status?.terminal == true &&
-            _sessionId == sessionId &&
-            _turnId == turnId &&
-            _generation == generation) {
-          _clearActive();
-        }
-      }
-    }();
+    final write = _enqueueWrite(
+      () => _database.updateRealtimeTurn(
+        sessionId: sessionId,
+        turnId: turnId,
+        generation: generation,
+        eventId: event.eventId,
+        status: status,
+        userTranscript: event.type == RealtimeEventType.transcript
+            ? event.text
+            : null,
+        assistantText: event.type == RealtimeEventType.completed
+            ? event.text
+            : null,
+      ),
+    );
+    unawaited(
+      write.then<void>(
+        (_) {
+          if (status?.terminal == true &&
+              _sessionId == sessionId &&
+              _turnId == turnId &&
+              _generation == generation) {
+            _clearActive();
+          }
+        },
+        onError: (Object error, StackTrace stack) {
+          _eventWriteError ??= error;
+          _eventWriteStack ??= stack;
+          if (status?.terminal == true &&
+              _sessionId == sessionId &&
+              _turnId == turnId &&
+              _generation == generation) {
+            _clearActive();
+          }
+        },
+      ),
+    );
   }
 
   Future<void> _markFailed(String eventId) async {
     if (!active) return;
     try {
-      await _database.updateRealtimeTurn(
-        sessionId: _sessionId!,
-        turnId: _turnId!,
-        generation: _generation!,
-        eventId: eventId,
-        status: RealtimeTurnStatus.failed,
+      await _awaitQueuedWrites();
+      await _enqueueWrite(
+        () => _database.updateRealtimeTurn(
+          sessionId: _sessionId!,
+          turnId: _turnId!,
+          generation: _generation!,
+          eventId: eventId,
+          status: RealtimeTurnStatus.failed,
+        ),
       );
     } finally {
       _clearActive();
@@ -236,6 +258,32 @@ class RealtimeTurnCoordinator {
     _turnId = null;
     _generation = null;
     _terminalPending = false;
+  }
+
+  Future<T> _enqueueWrite<T>(Future<T> Function() operation) {
+    final previous = _writeQueue;
+    final result = Completer<T>();
+    _writeQueue = () async {
+      try {
+        await previous;
+      } catch (_) {
+        // Keep the queue moving after an earlier operation failed.
+      }
+      try {
+        result.complete(await operation());
+      } catch (error, stack) {
+        result.completeError(error, stack);
+      }
+    }();
+    return result.future;
+  }
+
+  Future<void> _awaitQueuedWrites() async {
+    try {
+      await _writeQueue;
+    } catch (_) {
+      // Individual operation errors are returned by _enqueueWrite.
+    }
   }
 
   void _ensureOpen() {

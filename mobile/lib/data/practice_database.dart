@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../practice/lesson.dart';
+import 'realtime_turn.dart';
 
 /// Local lessons have no audio, provider identifiers, or authentication data.
 class PracticeDatabase {
@@ -21,7 +22,7 @@ class PracticeDatabase {
     final db = await dbFactory.openDatabase(
       location,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onCreate: (db, version) => migrate(db, 0, version),
         onUpgrade: migrate,
       ),
@@ -49,6 +50,21 @@ class PracticeDatabase {
         "ALTER TABLE sessions ADD COLUMN script_version INTEGER NOT NULL DEFAULT 1",
       );
       await db.execute("CREATE INDEX session_order ON sessions(started)");
+    }
+    if (from < 3 && to >= 3) {
+      await db.execute('''CREATE TABLE realtime_turns (
+        session_id TEXT NOT NULL,
+        turn_id INTEGER NOT NULL CHECK(turn_id > 0),
+        generation INTEGER NOT NULL CHECK(generation > 0),
+        last_event_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        user_transcript TEXT,
+        assistant_text TEXT,
+        played_ms INTEGER NOT NULL DEFAULT 0 CHECK(played_ms >= 0),
+        started INTEGER NOT NULL,
+        updated INTEGER NOT NULL,
+        PRIMARY KEY(session_id, turn_id)
+      )''');
     }
   }
 
@@ -162,5 +178,124 @@ class PracticeDatabase {
       where: id == null ? null : 'id = ?',
       whereArgs: args,
     );
+    await tx.delete(
+      'realtime_turns',
+      where: id == null ? null : 'session_id = ?',
+      whereArgs: args,
+    );
   });
+
+  Future<bool> beginRealtimeTurn({
+    required String sessionId,
+    required int turnId,
+    required int generation,
+    DateTime? started,
+  }) async {
+    if (turnId <= 0 || generation <= 0) {
+      throw ArgumentError('Turn and generation must be positive');
+    }
+    final timestamp = (started ?? DateTime.now()).microsecondsSinceEpoch;
+    return _db.transaction((tx) async {
+      final exists = await tx.query(
+        'sessions',
+        columns: const ['id'],
+        where: 'id = ?',
+        whereArgs: [sessionId],
+        limit: 1,
+      );
+      if (exists.isEmpty) return false;
+      final inserted = await tx.insert('realtime_turns', {
+        'session_id': sessionId,
+        'turn_id': turnId,
+        'generation': generation,
+        'last_event_id': 'local:$turnId',
+        'status': RealtimeTurnStatus.recording.name,
+        'started': timestamp,
+        'updated': timestamp,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      return inserted != 0;
+    });
+  }
+
+  Future<bool> updateRealtimeTurn({
+    required String sessionId,
+    required int turnId,
+    required int generation,
+    required String eventId,
+    RealtimeTurnStatus? status,
+    String? userTranscript,
+    String? assistantText,
+    int? playedMs,
+    DateTime? updated,
+  }) async {
+    if (turnId <= 0 || generation <= 0 || eventId.trim().isEmpty) {
+      throw ArgumentError('Turn, generation and event ID are required');
+    }
+    if (playedMs != null && playedMs < 0) {
+      throw ArgumentError('Played duration cannot be negative');
+    }
+    return _db.transaction((tx) async {
+      final rows = await tx.query(
+        'realtime_turns',
+        columns: const ['status', 'last_event_id'],
+        where: 'session_id = ? AND turn_id = ? AND generation = ?',
+        whereArgs: [sessionId, turnId, generation],
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+      if (rows.single['last_event_id'] == eventId ||
+          RealtimeTurnStatus.values
+              .byName(rows.single['status'] as String)
+              .terminal) {
+        return false;
+      }
+      final values = <String, Object?>{
+        'last_event_id': eventId,
+        'updated': (updated ?? DateTime.now()).microsecondsSinceEpoch,
+      };
+      if (status != null) values['status'] = status.name;
+      if (userTranscript != null) values['user_transcript'] = userTranscript;
+      if (assistantText != null) values['assistant_text'] = assistantText;
+      if (playedMs != null) values['played_ms'] = playedMs;
+      final changed = await tx.update(
+        'realtime_turns',
+        values,
+        where:
+            'session_id = ? AND turn_id = ? AND generation = ? AND status NOT IN (?, ?, ?)',
+        whereArgs: [
+          sessionId,
+          turnId,
+          generation,
+          RealtimeTurnStatus.completed.name,
+          RealtimeTurnStatus.cancelled.name,
+          RealtimeTurnStatus.failed.name,
+        ],
+      );
+      return changed == 1;
+    });
+  }
+
+  Future<List<RealtimeTurn>> loadRealtimeTurns(String sessionId) async {
+    final rows = await _db.query(
+      'realtime_turns',
+      where: 'session_id = ?',
+      whereArgs: [sessionId],
+      orderBy: 'turn_id',
+    );
+    return [
+      for (final row in rows)
+        RealtimeTurn(
+          sessionId: row['session_id'] as String,
+          turnId: row['turn_id'] as int,
+          generation: row['generation'] as int,
+          lastEventId: row['last_event_id'] as String,
+          status: RealtimeTurnStatus.values.byName(row['status'] as String),
+          started: DateTime.fromMicrosecondsSinceEpoch(row['started'] as int),
+          updated: DateTime.fromMicrosecondsSinceEpoch(row['updated'] as int),
+          userTranscript: row['user_transcript'] as String?,
+          assistantText: row['assistant_text'] as String?,
+          playedMs: row['played_ms'] as int,
+        ),
+    ];
+  }
 }

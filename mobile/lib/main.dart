@@ -6,6 +6,7 @@ import 'data/practice_database.dart';
 import 'practice/book.dart';
 import 'practice/reader.dart';
 import 'practice/voice.dart';
+import 'security/credential_store.dart';
 import 'ui/home.dart';
 
 void main() {
@@ -24,6 +25,10 @@ class _StartupState extends State<Startup> {
   late final reader = DeviceReader();
   late final VoiceInput? voice = defaultTargetPlatform == TargetPlatform.android
       ? DeviceVoiceInput()
+      : null;
+  late final CredentialStore? credentials =
+      defaultTargetPlatform == TargetPlatform.android
+      ? DeviceCredentialStore()
       : null;
 
   Future<PracticeBook> _open() async {
@@ -45,6 +50,7 @@ class _StartupState extends State<Startup> {
           book: snapshot.requireData,
           reader: reader,
           voice: voice,
+          credentials: credentials,
         );
       }
       return MaterialApp(
@@ -76,10 +82,12 @@ class CoachApp extends StatelessWidget {
     required this.book,
     required this.reader,
     this.voice,
+    this.credentials,
   });
   final PracticeBook book;
   final PromptReader reader;
   final VoiceInput? voice;
+  final CredentialStore? credentials;
 
   @override
   Widget build(BuildContext context) {
@@ -123,7 +131,12 @@ class CoachApp extends StatelessWidget {
       supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: theme,
-      home: Home(book: book, reader: reader, voice: voice),
+      home: Home(
+        book: book,
+        reader: reader,
+        voice: voice,
+        credentials: credentials,
+      ),
     );
   }
 }

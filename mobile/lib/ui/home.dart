@@ -1,17 +1,27 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../practice/book.dart';
 import '../practice/lesson.dart';
 import '../practice/reader.dart';
 import '../practice/voice.dart';
+import '../security/credential_store.dart';
 import 'common.dart';
 import 'practice_page.dart';
 
 class Home extends StatefulWidget {
-  const Home({super.key, required this.book, required this.reader, this.voice});
+  const Home({
+    super.key,
+    required this.book,
+    required this.reader,
+    this.voice,
+    this.credentials,
+  });
   final PracticeBook book;
   final PromptReader reader;
   final VoiceInput? voice;
+  final CredentialStore? credentials;
 
   @override
   State<Home> createState() => _HomeState();
@@ -28,13 +38,197 @@ class _HomeState extends State<Home> {
   final title = TextEditingController();
   final role = TextEditingController();
   final opening = TextEditingController();
+  final apiKey = TextEditingController();
+  CredentialProvider provider = CredentialProvider.qwen;
+  bool rememberKey = false;
+  bool credentialBusy = false;
+  bool credentialSaved = false;
+  String? credentialMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    apiKey.addListener(_credentialInputChanged);
+    unawaited(refreshCredential());
+  }
+
+  void _credentialInputChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
     title.dispose();
     role.dispose();
     opening.dispose();
+    apiKey.removeListener(_credentialInputChanged);
+    apiKey.dispose();
     super.dispose();
+  }
+
+  Future<void> refreshCredential() async {
+    final store = widget.credentials;
+    if (store == null) return;
+    final saved = await store.hasSaved(provider);
+    if (mounted) setState(() => credentialSaved = saved);
+  }
+
+  Future<void> saveCredential() async {
+    final store = widget.credentials;
+    final key = apiKey.text.trim();
+    if (store == null || key.isEmpty || credentialBusy) return;
+    setState(() {
+      credentialBusy = true;
+      credentialMessage = null;
+    });
+    try {
+      if (rememberKey) {
+        await store.save(provider, key);
+      } else {
+        await store.useForSession(provider, key);
+      }
+      if (!mounted) return;
+      setState(() {
+        credentialSaved = rememberKey;
+        credentialMessage = rememberKey ? '已加密保存到本机。' : '仅本次打开应用可用。';
+        apiKey.clear();
+      });
+    } on CredentialStoreException catch (error) {
+      if (mounted) setState(() => credentialMessage = error.message);
+    } finally {
+      if (mounted) setState(() => credentialBusy = false);
+    }
+  }
+
+  Future<void> loadCredential() async {
+    final store = widget.credentials;
+    if (store == null || credentialBusy) return;
+    setState(() {
+      credentialBusy = true;
+      credentialMessage = null;
+    });
+    try {
+      final key = await store.loadSaved(provider);
+      if (!mounted) return;
+      setState(() {
+        credentialMessage = key == null ? '没有可用的已保存密钥。' : '已载入本次会话，密钥不会显示。';
+      });
+    } on CredentialStoreException catch (error) {
+      if (mounted) setState(() => credentialMessage = error.message);
+    } finally {
+      if (mounted) setState(() => credentialBusy = false);
+    }
+  }
+
+  Future<void> deleteCredential() async {
+    final store = widget.credentials;
+    if (store == null || credentialBusy) return;
+    setState(() => credentialBusy = true);
+    try {
+      await store.delete(provider);
+      if (mounted) {
+        setState(() {
+          credentialSaved = false;
+          credentialMessage = '已删除本机密钥。';
+        });
+      }
+    } on CredentialStoreException catch (error) {
+      if (mounted) setState(() => credentialMessage = error.message);
+    } finally {
+      if (mounted) setState(() => credentialBusy = false);
+    }
+  }
+
+  Widget credentialSettings() {
+    final store = widget.credentials;
+    if (store == null) return const SizedBox.shrink();
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '模型密钥',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          const Text('密钥只用于本机后续接入。默认只在本次打开应用期间保留。'),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<CredentialProvider>(
+            key: ValueKey(provider),
+            initialValue: provider,
+            decoration: const InputDecoration(labelText: '供应商'),
+            items: [
+              for (final item in CredentialProvider.values)
+                DropdownMenuItem(value: item, child: Text(item.label)),
+            ],
+            onChanged: credentialBusy
+                ? null
+                : (value) async {
+                    if (value == null) return;
+                    setState(() {
+                      provider = value;
+                      credentialSaved = false;
+                      credentialMessage = null;
+                    });
+                    await refreshCredential();
+                  },
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: apiKey,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            enabled: !credentialBusy,
+            decoration: const InputDecoration(
+              labelText: 'API Key',
+              hintText: '在手机上输入，不要粘贴到聊天或日志',
+            ),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: rememberKey,
+            onChanged: credentialBusy
+                ? null
+                : (value) => setState(() => rememberKey = value ?? false),
+            title: const Text('使用 Android Keystore 加密保存到本机'),
+            subtitle: const Text('取消勾选则只在本次打开应用期间使用'),
+            controlAffinity: ListTileControlAffinity.leading,
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonal(
+                onPressed: credentialBusy || apiKey.text.trim().isEmpty
+                    ? null
+                    : saveCredential,
+                child: const Text('保存密钥'),
+              ),
+              if (credentialSaved)
+                OutlinedButton(
+                  onPressed: credentialBusy ? null : loadCredential,
+                  child: const Text('载入已保存'),
+                ),
+              if (credentialSaved)
+                TextButton(
+                  onPressed: credentialBusy ? null : deleteCredential,
+                  child: const Text('删除本机密钥'),
+                ),
+            ],
+          ),
+          if (credentialMessage != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              credentialMessage!,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   Future<void> open(Practice session) async {
@@ -435,6 +629,8 @@ class _HomeState extends State<Home> {
         ),
       ),
       const SizedBox(height: 18),
+      credentialSettings(),
+      if (widget.credentials != null) const SizedBox(height: 18),
       const Panel(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

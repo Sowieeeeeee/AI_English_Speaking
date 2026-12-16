@@ -14,6 +14,14 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import kotlin.concurrent.thread
 import kotlin.math.max
 
@@ -23,6 +31,9 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_RECORD_AUDIO = 301
         private const val SAMPLE_RATE = 16_000
         private const val MAX_RECORD_BYTES = SAMPLE_RATE * 2 * 60
+        private const val CREDENTIALS = "speaking_coach_credentials"
+        private const val KEYSTORE = "AndroidKeyStore"
+        private const val KEY_PREFIX = "speaking_coach_"
     }
 
     private lateinit var channel: MethodChannel
@@ -58,7 +69,114 @@ class MainActivity : FlutterActivity() {
                 stopPlayback(true)
                 result.success(null)
             }
+            "hasCredential" -> result.success(hasCredential(call.argument<String>("provider")))
+            "loadCredential" -> loadCredential(call, result)
+            "saveCredential" -> saveCredential(call, result)
+            "deleteCredential" -> deleteCredential(call, result)
             else -> result.notImplemented()
+        }
+    }
+
+    private fun hasCredential(provider: String?): Boolean {
+        if (provider.isNullOrBlank()) return false
+        return getSharedPreferences(CREDENTIALS, MODE_PRIVATE).contains(provider) &&
+            try {
+                KeyStore.getInstance(KEYSTORE).apply { load(null) }
+                    .containsAlias(KEY_PREFIX + provider)
+            } catch (_: Exception) {
+                false
+            }
+    }
+
+    private fun loadCredential(call: MethodCall, result: MethodChannel.Result) {
+        val provider = call.argument<String>("provider")?.trim()
+        if (provider.isNullOrEmpty()) {
+            result.error("INVALID_CREDENTIAL", "供应商不能为空", null)
+            return
+        }
+        try {
+            val packed = getSharedPreferences(CREDENTIALS, MODE_PRIVATE)
+                .getString(provider, null) ?: run {
+                result.success(null)
+                return
+            }
+            val bytes = Base64.decode(packed, Base64.NO_WRAP)
+            if (bytes.size <= 12) {
+                result.error("SECURE_STORAGE", "本机密钥数据无效", null)
+                return
+            }
+            val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+            val secret = keyStore.getKey(KEY_PREFIX + provider, null) as? SecretKey
+                ?: run {
+                    result.error("SECURE_STORAGE", "本机密钥不可用", null)
+                    return
+                }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                secret,
+                GCMParameterSpec(128, bytes.copyOfRange(0, 12)),
+            )
+            result.success(
+                cipher.doFinal(bytes.copyOfRange(12, bytes.size)).toString(Charsets.UTF_8),
+            )
+        } catch (error: Exception) {
+            result.error("SECURE_STORAGE", "读取安全凭证失败", error.javaClass.simpleName)
+        }
+    }
+
+    private fun saveCredential(call: MethodCall, result: MethodChannel.Result) {
+        val provider = call.argument<String>("provider")?.trim()
+        val value = call.argument<String>("key")
+        if (provider.isNullOrEmpty() || value.isNullOrEmpty() || value.length > 4096) {
+            result.error("INVALID_CREDENTIAL", "密钥不能为空或过长", null)
+            return
+        }
+        try {
+            val alias = KEY_PREFIX + provider
+            val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+            if (!keyStore.containsAlias(alias)) {
+                val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+                generator.init(
+                    KeyGenParameterSpec.Builder(
+                        alias,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                    )
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setUserAuthenticationRequired(false)
+                        .build(),
+                )
+                generator.generateKey()
+            }
+            val secret = keyStore.getKey(alias, null) as SecretKey
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, secret)
+            val packed = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+            getSharedPreferences(CREDENTIALS, MODE_PRIVATE).edit()
+                .putString(provider, Base64.encodeToString(packed, Base64.NO_WRAP))
+                .apply()
+            result.success(true)
+        } catch (error: Exception) {
+            result.error("SECURE_STORAGE", "安全存储不可用", error.javaClass.simpleName)
+        }
+    }
+
+    private fun deleteCredential(call: MethodCall, result: MethodChannel.Result) {
+        val provider = call.argument<String>("provider")?.trim()
+        if (provider.isNullOrEmpty()) {
+            result.error("INVALID_CREDENTIAL", "供应商不能为空", null)
+            return
+        }
+        try {
+            getSharedPreferences(CREDENTIALS, MODE_PRIVATE).edit().remove(provider).apply()
+            KeyStore.getInstance(KEYSTORE).apply {
+                load(null)
+                if (containsAlias(KEY_PREFIX + provider)) deleteEntry(KEY_PREFIX + provider)
+            }
+            result.success(null)
+        } catch (error: Exception) {
+            result.error("SECURE_STORAGE", "删除凭证失败", error.javaClass.simpleName)
         }
     }
 

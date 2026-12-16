@@ -43,6 +43,7 @@ class _PracticePageState extends State<PracticePage>
   Uint8List? voiceClip;
   bool voiceBusy = false;
   String? voiceMessage;
+  int voiceGesture = 0;
 
   @override
   void initState() {
@@ -68,6 +69,7 @@ class _PracticePageState extends State<PracticePage>
   }
 
   Future<void> stopVoice() async {
+    voiceGesture++;
     final input = widget.voice;
     if (input == null) return;
     await input.stopAll();
@@ -144,14 +146,18 @@ class _PracticePageState extends State<PracticePage>
   Future<void> beginVoice() async {
     final input = widget.voice;
     if (input == null || saving || voiceBusy || reading) return;
+    final gesture = ++voiceGesture;
     await widget.reader.stop();
-    if (!mounted) return;
+    if (!mounted || gesture != voiceGesture) return;
     setState(() {
       voiceBusy = true;
       voiceMessage = null;
     });
     final ok = await input.startRecording();
-    if (!mounted) return;
+    if (!mounted || gesture != voiceGesture) {
+      if (ok) await input.cancelRecording();
+      return;
+    }
     if (!ok) {
       setState(() {
         voiceBusy = false;
@@ -163,6 +169,7 @@ class _PracticePageState extends State<PracticePage>
   Future<void> finishVoice() async {
     final input = widget.voice;
     if (input == null) return;
+    voiceGesture++;
     if (!input.recording) {
       await input.cancelRecording();
       if (mounted) {
@@ -185,6 +192,7 @@ class _PracticePageState extends State<PracticePage>
   Future<void> cancelVoice() async {
     final input = widget.voice;
     if (input == null) return;
+    voiceGesture++;
     await input.cancelRecording();
     if (!mounted) return;
     setState(() {

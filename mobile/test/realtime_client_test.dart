@@ -139,6 +139,14 @@ void main() {
     await client.close();
     expect(client.state, RealtimeConnectionState.closed);
     expect(client.queuedAudioBytes, 0);
+    client.accept(
+      event(
+        generation: 1,
+        id: 'late-after-close',
+        audio: Uint8List.fromList([2]),
+      ),
+    );
+    expect(client.queuedAudioBytes, 0);
     await expectLater(client.commit(), throwsA(isA<RealtimeClientException>()));
     expect(transport.closes, 1);
   });

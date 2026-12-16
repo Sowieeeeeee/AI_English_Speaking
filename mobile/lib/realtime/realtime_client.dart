@@ -111,7 +111,11 @@ class RealtimeClient {
   }
 
   void accept(RealtimeEvent event) {
-    if (event.sessionId != sessionId || event.generation != _generation) return;
+    if (!isReady ||
+        event.sessionId != sessionId ||
+        event.generation != _generation) {
+      return;
+    }
     if (!_seenEvents.add(event.eventId)) return;
     if (event.type == RealtimeEventType.audioDelta) {
       final audio = event.audio;

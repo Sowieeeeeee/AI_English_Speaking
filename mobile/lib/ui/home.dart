@@ -3,13 +3,15 @@ import 'package:flutter/material.dart';
 import '../practice/book.dart';
 import '../practice/lesson.dart';
 import '../practice/reader.dart';
+import '../practice/voice.dart';
 import 'common.dart';
 import 'practice_page.dart';
 
 class Home extends StatefulWidget {
-  const Home({super.key, required this.book, required this.reader});
+  const Home({super.key, required this.book, required this.reader, this.voice});
   final PracticeBook book;
   final PromptReader reader;
+  final VoiceInput? voice;
 
   @override
   State<Home> createState() => _HomeState();
@@ -41,6 +43,7 @@ class _HomeState extends State<Home> {
         builder: (_) => PracticePage(
           book: widget.book,
           reader: widget.reader,
+          voice: widget.voice,
           rate: rate,
           initial: session,
         ),
@@ -441,7 +444,7 @@ class _HomeState extends State<Home> {
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
             ),
             SizedBox(height: 8),
-            Text('使用固定题目和系统朗读，不调用云端模型。请自行开口回答，应用不录音、不评分。'),
+            Text('使用固定题目和系统朗读。按住说话可在本机临时录音和回听，应用不上传、不评分。'),
             SizedBox(height: 8),
             Text('题目和已提交的回答保存在本机，重启后可以继续练习。未提交的草稿不会保存。'),
           ],

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../practice/book.dart';
 import '../practice/lesson.dart';
 import '../practice/reader.dart';
+import '../practice/voice.dart';
 import 'common.dart';
 
 class PracticePage extends StatefulWidget {
@@ -13,11 +14,13 @@ class PracticePage extends StatefulWidget {
     required this.book,
     required this.initial,
     required this.reader,
+    this.voice,
     required this.rate,
   });
   final PracticeBook book;
   final Practice initial;
   final PromptReader reader;
+  final VoiceInput? voice;
   final double rate;
 
   @override
@@ -37,11 +40,15 @@ class _PracticePageState extends State<PracticePage>
   int generation = 0;
   bool get listening => session.mode == PracticeMode.listening;
   bool inFront = true;
+  Uint8List? voiceClip;
+  bool voiceBusy = false;
+  String? voiceMessage;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.voice?.addListener(onVoiceChanged);
     autoRead();
   }
 
@@ -57,6 +64,14 @@ class _PracticePageState extends State<PracticePage>
     generation++;
     unawaited(widget.reader.stop());
     if (mounted && reading) setState(() => reading = false);
+    unawaited(stopVoice());
+  }
+
+  Future<void> stopVoice() async {
+    final input = widget.voice;
+    if (input == null) return;
+    await input.stopAll();
+    if (mounted && voiceBusy) setState(() => voiceBusy = false);
   }
 
   @override
@@ -70,6 +85,8 @@ class _PracticePageState extends State<PracticePage>
     WidgetsBinding.instance.removeObserver(this);
     generation++;
     unawaited(widget.reader.stop());
+    widget.voice?.removeListener(onVoiceChanged);
+    unawaited(widget.voice?.stopAll() ?? Future<void>.value());
     notes.dispose();
     scroll.dispose();
     super.dispose();
@@ -103,6 +120,9 @@ class _PracticePageState extends State<PracticePage>
         session = next;
         notes.clear();
         revealed = failed = example = false;
+        voiceClip = null;
+        voiceMessage = null;
+        voiceBusy = false;
       });
       if (scroll.hasClients) scroll.jumpTo(0);
       autoRead();
@@ -119,6 +139,80 @@ class _PracticePageState extends State<PracticePage>
       return;
     }
     if (mounted) await save(session.finish());
+  }
+
+  Future<void> beginVoice() async {
+    final input = widget.voice;
+    if (input == null || saving || voiceBusy || reading) return;
+    await widget.reader.stop();
+    if (!mounted) return;
+    setState(() {
+      voiceBusy = true;
+      voiceMessage = null;
+    });
+    final ok = await input.startRecording();
+    if (!mounted) return;
+    if (!ok) {
+      setState(() {
+        voiceBusy = false;
+        voiceMessage = '无法使用麦克风。请允许本应用使用麦克风，或继续填写文字。';
+      });
+    }
+  }
+
+  Future<void> finishVoice() async {
+    final input = widget.voice;
+    if (input == null) return;
+    if (!input.recording) {
+      await input.cancelRecording();
+      if (mounted) {
+        setState(() {
+          voiceBusy = false;
+          voiceMessage = '已取消录音。';
+        });
+      }
+      return;
+    }
+    final clip = await input.stopRecording();
+    if (!mounted) return;
+    setState(() {
+      voiceBusy = false;
+      voiceClip = clip;
+      voiceMessage = clip == null ? '没有录到声音，请再试一次。' : '已录好，可回听后提交。';
+    });
+  }
+
+  Future<void> cancelVoice() async {
+    final input = widget.voice;
+    if (input == null) return;
+    await input.cancelRecording();
+    if (!mounted) return;
+    setState(() {
+      voiceBusy = false;
+      voiceMessage = '已取消录音。';
+    });
+  }
+
+  Future<void> playVoice() async {
+    final input = widget.voice;
+    final clip = voiceClip;
+    if (input == null || clip == null || voiceBusy) return;
+    if (input.playing) {
+      await input.stopPlayback();
+      if (mounted) setState(() {});
+      return;
+    }
+    setState(() => voiceBusy = true);
+    final ok = await input.play(clip);
+    if (!mounted) return;
+    setState(() {
+      voiceBusy = false;
+      if (!ok) voiceMessage = '回听失败，请重录。';
+    });
+  }
+
+  void onVoiceChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -241,7 +335,11 @@ class _PracticePageState extends State<PracticePage>
         style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
       ),
       const SizedBox(height: 6),
-      const Text('直接开口练习，不录音。也可以记下自己的回答。'),
+      const Text('按住说话可在本机临时录音和回听，也可以记下自己的回答。'),
+      if (widget.voice != null) ...[
+        const SizedBox(height: 14),
+        voiceControls(),
+      ],
       const SizedBox(height: 14),
       TextField(
         controller: notes,
@@ -304,6 +402,67 @@ class _PracticePageState extends State<PracticePage>
         child: Text(session.index == total - 1 ? '完成练习' : '我说完了，下一题'),
       ),
     ];
+  }
+
+  Widget voiceControls() {
+    final input = widget.voice!;
+    final active = input.recording;
+    final playback = input.playing;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GestureDetector(
+          onLongPressStart: (_) => beginVoice(),
+          onLongPressEnd: (_) => finishVoice(),
+          onLongPressCancel: cancelVoice,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 64),
+            decoration: BoxDecoration(
+              color: active ? const Color(0xffffe5e5) : const Color(0xffedf3ff),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: active
+                    ? const Color(0xffd84a4a)
+                    : Theme.of(context).colorScheme.primary,
+              ),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  active ? Icons.mic_rounded : Icons.mic_none_rounded,
+                  color: active
+                      ? const Color(0xffc12d2d)
+                      : Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 9),
+                Text(active ? '松手结束录音' : '按住说话，松手结束'),
+              ],
+            ),
+          ),
+        ),
+        if (voiceClip != null || playback)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: OutlinedButton.icon(
+              onPressed: voiceBusy ? null : playVoice,
+              icon: Icon(playback ? Icons.stop_rounded : Icons.replay_rounded),
+              label: Text(playback ? '停止回听' : '回听这次录音'),
+            ),
+          ),
+        if (voiceMessage != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Text(
+              voiceMessage!,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   List<Widget> summary() => [

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'data/practice_database.dart';
 import 'practice/book.dart';
 import 'practice/reader.dart';
+import 'practice/voice.dart';
 import 'ui/home.dart';
 
 void main() {
@@ -20,6 +22,9 @@ class Startup extends StatefulWidget {
 class _StartupState extends State<Startup> {
   late Future<PracticeBook> _book = _open();
   late final reader = DeviceReader();
+  late final VoiceInput? voice = defaultTargetPlatform == TargetPlatform.android
+      ? DeviceVoiceInput()
+      : null;
 
   Future<PracticeBook> _open() async {
     final db = await PracticeDatabase.open();
@@ -36,7 +41,11 @@ class _StartupState extends State<Startup> {
     future: _book,
     builder: (context, snapshot) {
       if (snapshot.hasData) {
-        return CoachApp(book: snapshot.requireData, reader: reader);
+        return CoachApp(
+          book: snapshot.requireData,
+          reader: reader,
+          voice: voice,
+        );
       }
       return MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -62,9 +71,15 @@ class _StartupState extends State<Startup> {
 }
 
 class CoachApp extends StatelessWidget {
-  const CoachApp({super.key, required this.book, required this.reader});
+  const CoachApp({
+    super.key,
+    required this.book,
+    required this.reader,
+    this.voice,
+  });
   final PracticeBook book;
   final PromptReader reader;
+  final VoiceInput? voice;
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +123,7 @@ class CoachApp extends StatelessWidget {
       supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: theme,
-      home: Home(book: book, reader: reader),
+      home: Home(book: book, reader: reader, voice: voice),
     );
   }
 }

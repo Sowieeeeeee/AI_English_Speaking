@@ -12,6 +12,10 @@
 
 - **C04l · 千问全模态实测与起播等待**　新增北京普通版英文转写、流式追问与本地语音合成对照，实时版起播等待设上限。千问 9 次完成，BosonAI 一次超时后暂停。保留断流观测并检查前次用量，新增 18 组变速长短句离线对照。Python 281 项、前端 4 项和依赖检查通过。未修改正式应用或完成手机验收。[报告](evidence/C04l-omni.md) · [实测记录](evidence/C04l-omni.json) · [离线记录](evidence/C04l-endpoints.json)
 
+## 2026-12-16
+
+- **C07a · Android 本地录音和临时回听**　新增原生 `AudioRecord`/`AudioTrack` 桥接和练习页按住说话控件。录音仅在内存中保留，最多 60 秒，权限拒绝、取消、后台和迟到回调均有处理。`flutter analyze` 无问题，Flutter 19 项测试通过，Android 调试包 v2 签名检查通过。未做真机声学、蓝牙、iOS 或真实模型测试。[验收记录](evidence/C07a-audio.md)
+
 ## 2026-12-14
 
 - **C00 · `85e2b54`**　归档开发方案、进度和验收规则。原版测试 93 项通过。[基线记录](evidence/C00-baseline.md)

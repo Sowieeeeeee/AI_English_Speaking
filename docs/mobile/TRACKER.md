@@ -2,9 +2,9 @@
 
 [开发方案和任务详情](PLAN.md) · [验收手册](ACCEPTANCE.md) · [逐次改动](CHANGES.md)
 
-**2026-12-15 · 5 / 17 已完成**　分支 `codex/mobile-speaking-coach`。已生成[手机练习原型](evidence/C05-mobile.md)的 Android 调试 APK。模型验证独立进行，[千问全模态小样](evidence/C04l-omni.md)已有结果，正式选型仍待补测。
+**2026-12-16 · 5 / 17 已完成，C06–C09 分阶段进行中**　分支 `codex/mobile-speaking-coach`。Android 调试 APK 已加入本地录音、临时回听、Keystore 凭证保护、固定目标策略、实时契约和 SQLite 话轮表。模型验证独立进行，[千问全模态小样](evidence/C04l-omni.md)已有结果，正式选型和真机验证仍待补测。
 
-**下一步**　[本机 SQLite](evidence/C09a-storage.md)已接入，先做 Android 本地录音和回听，凭证和模型验证独立推进。
+**下一步**　等待侧边对话的模型选型证据后，再决定 C08b 的真实适配器。主线继续做供应商无关的异常恢复和测试，暂不发送真实语音或个人资料。
 
 ## 1. 工作清单
 

@@ -314,9 +314,22 @@ class MainActivity : FlutterActivity() {
                     if (count <= 0) break
                     offset += count
                 }
-                completed = generation == playbackGeneration && offset == pcm.size
+                val totalFrames = pcm.size / 2
+                val playbackDeadline = SystemClock.elapsedRealtime() +
+                    (pcm.size * 1000L / (SAMPLE_RATE * 2)) + 1_000L
+                while (generation == playbackGeneration &&
+                    offset == pcm.size &&
+                    track.playbackHeadPosition < totalFrames &&
+                    SystemClock.elapsedRealtime() < playbackDeadline) {
+                    Thread.sleep(10)
+                }
+                completed = generation == playbackGeneration &&
+                    offset == pcm.size && track.playbackHeadPosition >= totalFrames
                 if (generation == playbackGeneration) track.stop()
             } catch (_: IllegalStateException) {
+                completed = false
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
                 completed = false
             } finally {
                 releasePlayback(track, released)

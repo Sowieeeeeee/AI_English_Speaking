@@ -17,6 +17,8 @@
 - **C07a · Android 本地录音和临时回听**　新增原生 `AudioRecord`/`AudioTrack` 桥接和练习页按住说话控件。录音仅在内存中保留，最多 60 秒，权限拒绝、取消、后台和迟到回调均有处理。`flutter analyze` 无问题，Flutter 19 项测试通过，Android 调试包 v2 签名检查通过。未做真机声学、蓝牙、iOS 或真实模型测试。[验收记录](evidence/C07a-audio.md)
 - **C07a 稳定性修复**　补上长按松手早于权限或录音启动回调时的手势取消，避免迟到启动造成后台录音。同步更新 C07a 证据。
 
+- **C07a 回听修复**　回听等待 `AudioTrack` 播放头完成后再发送完成事件，避免尾音被立即 `stop()` 截断。
+
 - **C06a · Android BYOK 安全存储**　设置页支持千问和 BosonAI 的临时使用、Keystore 加密保存、载入、替换和删除。密钥不入 SQLite、不写日志、不接真实网络。`flutter analyze` 无问题，Flutter 22 项测试通过，Android 调试包 v2 签名检查通过。真机 Keystore、供应商鉴权和 HTTPS/WSS 尚未验证。[验收记录](evidence/C06a-credentials.md)
 
 - **C06b · 固定 WSS 目标策略**　新增千问北京业务空间和 BosonAI 官方实时地址的白名单构造与校验，拒绝任意主机、端口、路径、片段和模型参数。新增 4 项 endpoint policy 测试，Flutter 共 26 项通过。未连接真实网络。[验收记录](evidence/C06a-credentials.md)

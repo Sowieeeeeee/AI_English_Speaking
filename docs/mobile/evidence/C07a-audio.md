@@ -10,6 +10,7 @@
 - 单次录音最多 60 秒，内存上限为 1,920,000 字节。录音数据只在当前题目内存中保留，不写 SQLite、不写文件、不上传。
 - 朗读、录音和回听互斥。切题、退出页面、应用进入后台或销毁时停止并清理原生采集和播放。
 - Android 原生播放使用 `AudioTrack`，回听结束和停止都会通知 Dart 层更新按钮状态。
+- 回听在写入 PCM 后等待 `playbackHeadPosition` 到达完整帧数，避免把写入缓冲区误当成用户已经听完。等待有时限，超时会报告为未完成。
 - Dart 端用操作代次丢弃权限、停止和回听的迟到回调，避免旧回调恢复错误状态。
 - 长按结束发生在权限或录音启动回调之前时，手势代次会取消这次启动，避免松手后仍在后台录音。
 
@@ -25,7 +26,7 @@ flutter test --no-pub          # 19 tests passed
 
 新增 `test/voice_test.dart` 覆盖权限拒绝、权限回调迟到、取消录音、停止回听的迟到结果，以及 `stopAll` 的状态清理。既有练习和 SQLite 测试也全部通过。
 
-Android 调试 APK 使用本机离线 Gradle 缓存构建，`apksigner` 的 v2 签名检查通过。构建产物为 `mobile/build/app/outputs/flutter-apk/app-debug.apk`，SHA256 为 `256F0847BDE240225F9FFD78B6F34380601462763DDED1B3C0B2F590894871B7`。该包是调试签名包，未安装真机。
+Android 调试 APK 使用本机离线 Gradle 缓存构建，`apksigner` 的 v2 签名检查通过。构建产物为 `mobile/build/app/outputs/flutter-apk/app-debug.apk`，SHA256 为 `E02F3081F81A985701E4E01C722DD7E159279517170421F678EA438EC45A6C28`。该包是调试签名包，未安装真机。
 
 ## 未覆盖与边界
 

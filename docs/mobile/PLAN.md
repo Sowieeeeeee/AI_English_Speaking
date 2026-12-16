@@ -183,6 +183,8 @@
 
 拟提交 `feat(realtime): connect the selected speech provider on device [C08]`
 
+当前先完成 C08a 契约层。它管理连接代次、事件去重、固定上限的音频队列和插话清理，使用假传输测试。真实供应商适配器和网络请求留到 C08b，待 C04 选型及 G2 边界明确。
+
 <a id="c09"></a>
 
 #### C09　本地会话数据库

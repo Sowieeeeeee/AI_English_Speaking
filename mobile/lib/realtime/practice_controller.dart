@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart';
 
 import '../practice/voice.dart';
@@ -24,6 +26,7 @@ class RealtimePracticeController extends ChangeNotifier {
        _coordinator = coordinator,
        _input = input {
     _events = _coordinator.events.listen(_handleEvent);
+    _input.addListener(_handleInputChanged);
   }
 
   final RealtimeTurnCoordinator _coordinator;
@@ -34,6 +37,10 @@ class RealtimePracticeController extends ChangeNotifier {
   String? _failureMessage;
   String? _transcript;
   String? _assistantText;
+  final _assistantAudio = BytesBuilder(copy: false);
+  int _expectedPlaybackMs = 0;
+  bool _audioReceived = false;
+  bool _playbackStarted = false;
   bool _closed = false;
 
   RealtimePracticeState get state => _state;
@@ -42,6 +49,8 @@ class RealtimePracticeController extends ChangeNotifier {
   String? get assistantText => _assistantText;
   bool get active => _state != RealtimePracticeState.idle && !_closed;
   bool get recording => _state == RealtimePracticeState.recording;
+  bool get responseReady =>
+      _assistantText != null && (!_audioReceived || !_playbackStarted);
 
   Future<void> startTurn() async {
     _ensureOpen();
@@ -49,6 +58,10 @@ class RealtimePracticeController extends ChangeNotifier {
     _failureMessage = null;
     _transcript = null;
     _assistantText = null;
+    _assistantAudio.clear();
+    _expectedPlaybackMs = 0;
+    _audioReceived = false;
+    _playbackStarted = false;
     await _coordinator.startTurn(sessionId: _sessionId);
     final started = await _input.startRecording();
     if (!started) {
@@ -84,6 +97,8 @@ class RealtimePracticeController extends ChangeNotifier {
         _state != RealtimePracticeState.playing) {
       return;
     }
+    _playbackStarted = false;
+    _assistantAudio.clear();
     await _input.stopAll();
     try {
       if (_coordinator.active) await _coordinator.interrupt();
@@ -110,6 +125,8 @@ class RealtimePracticeController extends ChangeNotifier {
       throw const RealtimePracticeControllerException('没有待完成的回复');
     }
     try {
+      _playbackStarted = false;
+      if (_input.playing) await _input.stopPlayback();
       await _coordinator.markPlayed(playedMs);
       _setState(RealtimePracticeState.idle);
     } catch (error) {
@@ -128,6 +145,7 @@ class RealtimePracticeController extends ChangeNotifier {
     if (_closed) return;
     _closed = true;
     await _events.cancel();
+    _input.removeListener(_handleInputChanged);
     await _input.stopAll();
     await _coordinator.close();
     _setState(RealtimePracticeState.closed);
@@ -137,6 +155,11 @@ class RealtimePracticeController extends ChangeNotifier {
     if (_closed) return;
     switch (event.type) {
       case RealtimeEventType.audioDelta:
+        final audio = _coordinator.takeAudio();
+        if (audio != null) {
+          _assistantAudio.add(audio);
+          _audioReceived = true;
+        }
         _setState(RealtimePracticeState.playing);
       case RealtimeEventType.transcript:
         _transcript = event.text;
@@ -145,6 +168,7 @@ class RealtimePracticeController extends ChangeNotifier {
         if (_state != RealtimePracticeState.playing) {
           _setState(RealtimePracticeState.awaitingResponse);
         }
+        unawaited(_playAssistantAudio());
       case RealtimeEventType.assistantText:
         _assistantText = event.text;
         notifyListeners();
@@ -153,6 +177,30 @@ class RealtimePracticeController extends ChangeNotifier {
       case RealtimeEventType.ready || RealtimeEventType.cancelled:
         notifyListeners();
     }
+  }
+
+  Future<void> _playAssistantAudio() async {
+    if (_closed || _playbackStarted || _assistantAudio.isEmpty) return;
+    final pcm16 = _assistantAudio.takeBytes();
+    _expectedPlaybackMs = (pcm16.length * 1000 / (16_000 * 2)).round();
+    if (_expectedPlaybackMs <= 0) return;
+    final started = await _input.play(pcm16);
+    if (!started || _closed) {
+      _setState(RealtimePracticeState.awaitingResponse);
+      return;
+    }
+    _playbackStarted = true;
+    _setState(RealtimePracticeState.playing);
+    if (!_input.playing) await finishPlayback(_expectedPlaybackMs);
+  }
+
+  void _handleInputChanged() {
+    if (_closed) return;
+    if (_playbackStarted && !_input.playing) {
+      unawaited(finishPlayback(_expectedPlaybackMs));
+      return;
+    }
+    notifyListeners();
   }
 
   Future<void> _fail(String message) async {

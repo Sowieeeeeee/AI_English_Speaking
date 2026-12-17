@@ -186,6 +186,13 @@ class _PracticePageState extends State<PracticePage>
       return;
     }
     if (mounted) await save(session.finish());
+    if (realtime && widget.backend != null) {
+      try {
+        await widget.backend!.endSession(session.id);
+      } catch (_) {
+        // The local session remains available if the remote close is delayed.
+      }
+    }
   }
 
   Future<void> beginVoice() async {
@@ -297,9 +304,7 @@ class _PracticePageState extends State<PracticePage>
       return [const Text('联网对话暂不可用，请检查后端地址和录音权限。')];
     }
     final state = controller.state;
-    final canCommit =
-        state == RealtimePracticeState.awaitingResponse ||
-        state == RealtimePracticeState.playing;
+    final canCommit = controller.responseReady;
     return [
       Text('${session.lesson.role} · 联网对话'),
       const SizedBox(height: 12),

@@ -149,12 +149,12 @@ void main() {
         turnId: 1,
         eventId: 'audio-1',
         type: RealtimeEventType.audioDelta,
-        audio: Uint8List.fromList([5, 6]),
+        audio: Uint8List.fromList(List.filled(3_200, 5)),
       );
       controller.accept(clientEvents);
       await Future<void>.delayed(Duration.zero);
       expect(controller.state, RealtimePracticeState.playing);
-      expect(controller.takeAssistantAudio(), [5, 6]);
+      expect(controller.takeAssistantAudio(), isNull);
 
       controller.accept(
         RealtimeEvent(
@@ -167,6 +167,7 @@ void main() {
         ),
       );
       await Future<void>.delayed(Duration.zero);
+      expect(input.playing, isTrue);
       await controller.finishPlayback(640);
       expect(controller.state, RealtimePracticeState.idle);
       expect(

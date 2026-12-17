@@ -66,6 +66,7 @@ class DialogueTurnService:
         audio: bytes,
         mime: str,
         *,
+        audio_format: str = "mp3",
         on_transcription: Callable[[Transcription], Awaitable[None]] | None = None,
         on_reply: Callable[[Reply], Awaitable[None]] | None = None,
         is_current: Callable[[], bool] | None = None,
@@ -113,7 +114,13 @@ class DialogueTurnService:
             started = perf_counter()
             if reply.text.strip():
                 try:
-                    speech = await self.models.synthesize(reply.text)
+                    if audio_format == "mp3":
+                        speech = await self.models.synthesize(reply.text)
+                    else:
+                        speech = await self.models.synthesize(
+                            reply.text,
+                            audio_format=audio_format,
+                        )
                 except Exception:
                     logger.exception("TTS failed for session %s", session_id)
             tts_ms = (perf_counter() - started) * 1000

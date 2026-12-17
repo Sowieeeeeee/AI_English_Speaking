@@ -18,18 +18,21 @@ class BackendGatewayConfig {
 
   Uri sessionStartUri() => httpBase.resolve('/api/session/start');
 
-  Uri realtimeUri(String sessionId) {
+  Uri realtimeUri(String sessionId, {String? audioFormat}) {
     final scheme = switch (httpBase.scheme) {
       'https' => 'wss',
       'http' => 'ws',
       _ => throw const BackendGatewayException('后端地址必须使用 HTTP 或 HTTPS'),
     };
-    return Uri(
+    final uri = Uri(
       scheme: scheme,
       host: httpBase.host,
       port: httpBase.hasPort ? httpBase.port : null,
       pathSegments: const ['api', 'realtime'],
     ).replace(pathSegments: ['api', 'realtime', sessionId]);
+    return audioFormat == null
+        ? uri
+        : uri.replace(queryParameters: {'audio_format': audioFormat});
   }
 
   static BackendGatewayConfig parse(String value) {
@@ -96,7 +99,9 @@ class BackendGatewayClient {
   }
 
   RealtimeTransport transportFor(String sessionId) {
-    return BackendRealtimeTransport(config.realtimeUri(sessionId));
+    return BackendRealtimeTransport(
+      config.realtimeUri(sessionId, audioFormat: 'pcm16'),
+    );
   }
 
   Future<void> endSession(String sessionId) async {

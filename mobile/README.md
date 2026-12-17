@@ -17,4 +17,4 @@ flutter build apk --debug
 
 手机端不会读取仓库根目录 `.env`，也不会把供应商 API Key 编译进应用。联网模式通过 `--dart-define=COACH_BACKEND_URL=https://后端域名` 连接 FastAPI，后端从 `.env` 读取 ASR、LLM、TTS 和其他供应商配置。设置页的 API Key 输入保留给后续 BYOK 方案，当前联网模式不使用它。录音需要用户允许麦克风权限，系统语音服务需要本地英语语音包。数据库没有额外文件加密，请勿把密钥或私密资料填入练习题。iOS 工程待 macOS 编译验证。
 
-联网模式的 FastAPI 入口为 `/api/session/start` 和 `/api/realtime/{session_id}`。本地开发地址示例为 `--dart-define=COACH_BACKEND_URL=http://10.0.2.2:8000`，真机应使用设备可访问的 HTTPS 域名。此连接方式尚未做真机和真实供应商验收。
+联网模式的 FastAPI 入口为 `/api/session/start` 和 `/api/realtime/{session_id}`。手机实时网关会在 WebSocket 查询参数中请求 `audio_format=pcm16`，后端返回 16 kHz、单声道、16-bit 原始 PCM，供原生 `AudioTrack` 播放。Web 端省略该参数时仍使用 MP3。开发地址示例为 `--dart-define=COACH_BACKEND_URL=http://10.0.2.2:8000`，真机应使用设备可访问的 HTTPS 域名。此连接方式尚未做真机和真实供应商验收。

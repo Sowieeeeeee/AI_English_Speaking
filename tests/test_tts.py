@@ -53,3 +53,30 @@ def test_synthesize_calls_cosyvoice(monkeypatch: pytest.MonkeyPatch):
     assert audio == b"fake-mp3-bytes"
     assert mock is False
     assert mime == "audio/mpeg"
+
+
+def test_synthesize_can_request_mobile_pcm16(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("TTS_API_KEY", "sk-test")
+    monkeypatch.setenv("TTS_ENABLED", "true")
+    get_settings.cache_clear()
+    seen: list[str] = []
+
+    def fake_sync(
+        text: str,
+        api_key: str,
+        model: str,
+        voice: str,
+        audio_format: str,
+    ) -> bytes:
+        seen.append(audio_format)
+        return b"fake-pcm-bytes"
+
+    monkeypatch.setattr(tts, "_synthesize_sync", fake_sync)
+
+    audio, mock, mime = asyncio.run(
+        tts.synthesize("Good morning.", audio_format="pcm16")
+    )
+    assert audio == b"fake-pcm-bytes"
+    assert mock is False
+    assert mime == "audio/pcm"
+    assert seen == ["pcm16"]

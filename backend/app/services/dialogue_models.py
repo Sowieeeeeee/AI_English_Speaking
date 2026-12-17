@@ -38,7 +38,12 @@ class DialogueModels(Protocol):
         context_material: dict | None,
     ) -> Reply: ...
 
-    async def synthesize(self, text: str) -> Speech: ...
+    async def synthesize(
+        self,
+        text: str,
+        *,
+        audio_format: str = "mp3",
+    ) -> Speech: ...
 
 
 class ConfiguredDialogueModels:
@@ -61,6 +66,6 @@ class ConfiguredDialogueModels:
         )
         return Reply(text=text, mock=mock)
 
-    async def synthesize(self, text: str) -> Speech:
-        audio, mock, mime = await tts.synthesize(text)
+    async def synthesize(self, text: str, *, audio_format: str = "mp3") -> Speech:
+        audio, mock, mime = await tts.synthesize(text, audio_format=audio_format)
         return Speech(audio=audio, mock=mock, mime=mime)

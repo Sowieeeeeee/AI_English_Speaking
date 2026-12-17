@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/realtime", tags=["realtime"])
 
 MIN_AUDIO_BYTES = 200
+SUPPORTED_AUDIO_FORMATS = frozenset({"mp3", "pcm16"})
 
 
 def _pcm16_to_wav(audio: bytes, sample_rate: int = 16000) -> bytes:
@@ -35,6 +36,11 @@ def _pcm16_to_wav(audio: bytes, sample_rate: int = 16000) -> bytes:
 
 async def _send(websocket: WebSocket, event: str, **payload: object) -> None:
     await websocket.send_json({"event": event, **payload})
+
+
+def _requested_audio_format(websocket: WebSocket) -> str | None:
+    value = websocket.query_params.get("audio_format", "mp3").strip().lower()
+    return value if value in SUPPORTED_AUDIO_FORMATS else None
 
 
 @router.websocket("/{session_id}")
@@ -57,6 +63,12 @@ async def serve_dialogue(
         sessions.require_active(session_id)
     except (SessionNotFound, SessionEnded):
         await _send(websocket, "error", code="session_unavailable")
+        await websocket.close(code=1008)
+        return
+
+    audio_format = _requested_audio_format(websocket)
+    if audio_format is None:
+        await _send(websocket, "error", code="invalid_audio_format")
         await websocket.close(code=1008)
         return
 
@@ -94,6 +106,7 @@ async def serve_dialogue(
                 session_id,
                 _pcm16_to_wav(audio),
                 "audio/wav",
+                audio_format=audio_format,
                 on_transcription=lambda transcript: send_transcription(
                     transcript, turn_generation
                 ),
@@ -130,7 +143,12 @@ async def serve_dialogue(
             await _send(websocket, "error", code="turn_failed")
 
     try:
-        await _send(websocket, "ready", session_id=session_id)
+        await _send(
+            websocket,
+            "ready",
+            session_id=session_id,
+            audio_format=audio_format,
+        )
         while True:
             message = await websocket.receive()
             if message.get("type") == "websocket.disconnect":

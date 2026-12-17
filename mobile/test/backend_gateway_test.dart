@@ -78,6 +78,20 @@ void main() {
     gateway.close();
   });
 
+  test('requests raw PCM16 audio for the mobile realtime transport', () {
+    final gateway = BackendGatewayClient(
+      config: BackendGatewayConfig.parse('https://coach.example.com'),
+    );
+
+    final transport = gateway.transportFor('server-session-1')
+        as BackendRealtimeTransport;
+    expect(
+      transport.uri.toString(),
+      'wss://coach.example.com/api/realtime/server-session-1?audio_format=pcm16',
+    );
+    gateway.close();
+  });
+
   test(
     'reports backend HTTP failures without returning response data',
     () async {

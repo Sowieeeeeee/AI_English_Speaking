@@ -150,4 +150,38 @@ void main() {
     await expectLater(client.commit(), throwsA(isA<RealtimeClientException>()));
     expect(transport.closes, 1);
   });
+
+  test(
+    'transport errors fail the connection and block later commits',
+    () async {
+      final transport = FakeTransport();
+      final client = RealtimeClient(sessionId: 's1', transport: transport);
+      await client.connect();
+      client.accept(
+        event(
+          generation: 1,
+          id: 'transport-error',
+          type: RealtimeEventType.error,
+        ),
+      );
+
+      expect(client.state, RealtimeConnectionState.ready);
+      client.accept(
+        RealtimeEvent(
+          sessionId: 's1',
+          generation: 1,
+          turnId: 1,
+          eventId: 'transport-error-coded',
+          type: RealtimeEventType.error,
+          code: 'realtime_transport',
+        ),
+      );
+      expect(client.state, RealtimeConnectionState.failed);
+      await expectLater(
+        client.commit(),
+        throwsA(isA<RealtimeClientException>()),
+      );
+      await client.dispose();
+    },
+  );
 }

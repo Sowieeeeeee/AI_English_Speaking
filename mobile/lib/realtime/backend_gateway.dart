@@ -150,6 +150,7 @@ class BackendRealtimeTransport
   String? _sessionId;
   int _generation = 0;
   int _turnId = 0;
+  bool _closing = false;
 
   @override
   void bind(void Function(RealtimeEvent event) onEvent) {
@@ -161,6 +162,7 @@ class BackendRealtimeTransport
     required String sessionId,
     required int generation,
   }) async {
+    _closing = false;
     _sessionId = sessionId;
     _generation = generation;
     final channel = WebSocketChannel.connect(uri);
@@ -169,17 +171,9 @@ class BackendRealtimeTransport
     _subscription = channel.stream.listen(
       _handleMessage,
       onError: (Object error, StackTrace stack) {
-        _onEvent?.call(
-          RealtimeEvent(
-            sessionId: _sessionId ?? '',
-            generation: _generation,
-            turnId: _turnId,
-            eventId: 'transport-error:${DateTime.now().microsecondsSinceEpoch}',
-            type: RealtimeEventType.error,
-            code: 'realtime_transport',
-          ),
-        );
+        _markDisconnected(channel, 'realtime_transport');
       },
+      onDone: () => _markDisconnected(channel, 'realtime_closed'),
     );
   }
 
@@ -203,11 +197,29 @@ class BackendRealtimeTransport
 
   @override
   Future<void> close() async {
+    _closing = true;
     await _subscription?.cancel();
     _subscription = null;
     final channel = _channel;
     _channel = null;
     await channel?.sink.close();
+    _closing = false;
+  }
+
+  void _markDisconnected(WebSocketChannel channel, String code) {
+    if (_closing || !identical(channel, _channel)) return;
+    _channel = null;
+    _subscription = null;
+    _onEvent?.call(
+      RealtimeEvent(
+        sessionId: _sessionId ?? '',
+        generation: _generation,
+        turnId: _turnId,
+        eventId: '$code:${DateTime.now().microsecondsSinceEpoch}',
+        type: RealtimeEventType.error,
+        code: code,
+      ),
+    );
   }
 
   void _sendCommand(String type) {

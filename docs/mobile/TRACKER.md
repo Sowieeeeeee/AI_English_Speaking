@@ -4,7 +4,7 @@
 
 **2026-12-16 · 5 / 17 已完成，C06–C09 分阶段进行中**　分支 `codex/mobile-speaking-coach`。Android 调试 APK 已加入本地录音、临时回听、Keystore 凭证保护、固定目标策略、实时契约和 SQLite 话轮表。模型验证独立进行，[千问全模态小样](evidence/C04l-omni.md)已有结果，正式选型和真机验证仍待补测。
 
-**下一步**　等待侧边对话的模型选型证据后，再决定 C08b 的真实适配器。C10c 已接入回复音频播放和会话收尾，下一步验证真实后端地址、证书和重连；仍未调用真实供应商或发送个人资料。
+**下一步**　等待侧边对话的模型选型证据后，再决定 C08b 的真实适配器。C10d 已完成断线状态和旧连接释放，下一步验证真实后端地址、证书和主动重连；仍未调用真实供应商或发送个人资料。
 
 ## 1. 工作清单
 
@@ -25,7 +25,7 @@
 - [ ] [C07　手机音频与打断](PLAN.md#c07)　·　进行中，[C07a 本地录音与回听](evidence/C07a-audio.md)已完成自动检查　·　依赖 C05　·　G2
 - [ ] [C08　首选模型直连](PLAN.md#c08)　·　进行中，[C08a 契约层](evidence/C08a-contract.md)已完成假传输检查　·　依赖 C06 C07　·　G2
 - [ ] [C09　本地会话数据库](PLAN.md#c09)　·　进行中，[C09a 离线练习](evidence/C09a-storage.md)、[C09b 实时话轮](evidence/C09b-turns.md)、[C09c 话轮协调器](evidence/C09c-coordinator.md)已完成自动检查　·　依赖 C05　·　G2-01
-- [ ] [C10　双模式练习闭环](PLAN.md#c10)　·　进行中，[C10a 控制层](evidence/C10a-controller.md)、[C10b 后端网关](evidence/C10b-backend-gateway.md)、[C10c 播放收尾](evidence/C10c-playback.md)已完成自动检查　·　依赖 C08 C09　·　G2
+- [ ] [C10　双模式练习闭环](PLAN.md#c10)　·　进行中，[C10a 控制层](evidence/C10a-controller.md)、[C10b 后端网关](evidence/C10b-backend-gateway.md)、[C10c 播放收尾](evidence/C10c-playback.md)、[C10d 连接生命周期](evidence/C10d-connection-lifecycle.md)已完成自动检查　·　依赖 C08 C09　·　G2
 
 ### C　教学功能
 
@@ -100,6 +100,8 @@ C10a · 2026-12-17 · G2-01　新增供应商无关双模式练习控制层，�
 C10b · 2026-12-17 · G2-01　接入现有 FastAPI 后端网关。手机端通过 `COACH_BACKEND_URL` 构建参数创建服务端会话并连接 WSS，后端继续读取根目录 `.env` 中的 ASR、LLM、TTS 和供应商配置。新增联网对话入口和请求脱敏测试，Flutter 共 42 项通过。未调用真实 API、未做真机、证书或真实 WSS 验证。
 
 C10c · 2026-12-17 · G2-01　联网回复音频接入 Android 播放桥，按播放状态保存已播放毫秒数，结束联网练习时调用会话收尾接口。Flutter 共 42 项通过。未重新构建 APK，未做真机或真实供应商验证。
+
+C10d · 2026-12-17 · G2-01　实时 WebSocket 异常和远端关闭进入失败状态，主动关闭释放旧连接，失败连接拒绝继续提交，新增断线回归测试。Flutter 共 43 项通过。未做真实网络、证书切换、真机或真实供应商验证。
 
 看 C04 的对比和手机直连依据，确认选用模型、鉴权方式、Android 和 iOS 顺序、首版功能、验收指标、后续任务与自动提交范围。可明确批准只做模拟原型。引入自建凭证服务、代管 Key、默认留存原音、云同步或新接收方，必须重新评估并确认变更。
 

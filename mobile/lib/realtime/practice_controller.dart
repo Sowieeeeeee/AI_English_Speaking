@@ -174,6 +174,7 @@ class RealtimePracticeController extends ChangeNotifier {
         notifyListeners();
       case RealtimeEventType.error:
         _setFailure(event.code ?? '实时服务返回错误');
+        unawaited(_fail(event.code ?? '实时服务返回错误'));
       case RealtimeEventType.ready || RealtimeEventType.cancelled:
         notifyListeners();
     }

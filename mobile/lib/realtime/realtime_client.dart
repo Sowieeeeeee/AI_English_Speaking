@@ -151,7 +151,16 @@ class RealtimeClient {
       _audioQueue.add(Uint8List.fromList(audio));
       _queuedAudioBytes += audio.length;
     }
-    if (event.type == RealtimeEventType.error) _lastError = event.code;
+    if (event.type == RealtimeEventType.error) {
+      _lastError = event.code;
+      if (const {
+        'realtime_transport',
+        'realtime_closed',
+        'audio_queue_full',
+      }.contains(event.code)) {
+        _state = RealtimeConnectionState.failed;
+      }
+    }
     _events.add(event);
   }
 

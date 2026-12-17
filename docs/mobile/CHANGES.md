@@ -37,6 +37,7 @@
 - **构建策略调整**　普通代码提交只执行静态检查和 Flutter 测试。Android APK 与 iOS 构建改为按需单独执行，避免每次提交重复编译。
 - **C10b · FastAPI 后端网关与联网模式**　新增 `COACH_BACKEND_URL` 构建参数、会话创建、WSS 实时传输、联网练习入口和事件映射。后端继续读取 `.env` 中的供应商配置，手机端不读取 `.env` 或携带供应商 API Key。`flutter analyze --no-pub` 无问题，Flutter 全套测试 42 项通过。未调用真实 API，未重新构建 Android 或 iOS。[验收记录](evidence/C10b-backend-gateway.md)
 - **C10c · 联网回复播放与会话收尾**　回复音频自动进入平台播放桥，播放完成后保存 PCM16 对应的已播放毫秒数，联网练习结束调用 FastAPI 会话收尾接口。`flutter analyze --no-pub` 无问题，Flutter 全套测试 42 项通过。未重新构建 Android 或 iOS，未做真机和真实 API 验证。[验收记录](evidence/C10c-playback.md)
+- **C10d · 实时连接生命周期与断线处理**　WebSocket 异常和远端关闭进入失败状态，主动关闭释放旧连接，失败连接拒绝继续提交，新增断线回归测试。`flutter analyze --no-pub` 无问题，Flutter 全套测试 43 项通过。未重新构建 Android 或 iOS，未做真实网络和真机验证。[验收记录](evidence/C10d-connection-lifecycle.md)
 
 ## 2026-12-14
 

@@ -32,10 +32,14 @@ class RealtimePracticeController extends ChangeNotifier {
   late final StreamSubscription<RealtimeEvent> _events;
   RealtimePracticeState _state = RealtimePracticeState.idle;
   String? _failureMessage;
+  String? _transcript;
+  String? _assistantText;
   bool _closed = false;
 
   RealtimePracticeState get state => _state;
   String? get failureMessage => _failureMessage;
+  String? get transcript => _transcript;
+  String? get assistantText => _assistantText;
   bool get active => _state != RealtimePracticeState.idle && !_closed;
   bool get recording => _state == RealtimePracticeState.recording;
 
@@ -43,6 +47,8 @@ class RealtimePracticeController extends ChangeNotifier {
     _ensureOpen();
     _ensureState(RealtimePracticeState.idle);
     _failureMessage = null;
+    _transcript = null;
+    _assistantText = null;
     await _coordinator.startTurn(sessionId: _sessionId);
     final started = await _input.startRecording();
     if (!started) {
@@ -72,13 +78,17 @@ class RealtimePracticeController extends ChangeNotifier {
 
   Future<void> cancelTurn() async {
     _ensureOpen();
-    if (!recording && _state != RealtimePracticeState.submitting) return;
-    await _input.cancelRecording();
-    try {
-      await _coordinator.interrupt();
-    } catch (error) {
-      _setFailure(error.toString());
+    if (!recording &&
+        _state != RealtimePracticeState.submitting &&
+        _state != RealtimePracticeState.awaitingResponse &&
+        _state != RealtimePracticeState.playing) {
       return;
+    }
+    await _input.stopAll();
+    try {
+      if (_coordinator.active) await _coordinator.interrupt();
+    } catch (_) {
+      // The server may have completed the turn before local playback stopped.
     }
     _setState(RealtimePracticeState.idle);
   }
@@ -128,15 +138,19 @@ class RealtimePracticeController extends ChangeNotifier {
     switch (event.type) {
       case RealtimeEventType.audioDelta:
         _setState(RealtimePracticeState.playing);
+      case RealtimeEventType.transcript:
+        _transcript = event.text;
+        notifyListeners();
       case RealtimeEventType.completed:
         if (_state != RealtimePracticeState.playing) {
           _setState(RealtimePracticeState.awaitingResponse);
         }
+      case RealtimeEventType.assistantText:
+        _assistantText = event.text;
+        notifyListeners();
       case RealtimeEventType.error:
         _setFailure(event.code ?? '实时服务返回错误');
-      case RealtimeEventType.ready ||
-          RealtimeEventType.transcript ||
-          RealtimeEventType.cancelled:
+      case RealtimeEventType.ready || RealtimeEventType.cancelled:
         notifyListeners();
     }
   }

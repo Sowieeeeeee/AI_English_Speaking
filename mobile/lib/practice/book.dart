@@ -8,6 +8,7 @@ class PracticeBook extends ChangeNotifier {
   @visibleForTesting
   PracticeBook.inMemory() : this._(null);
   final PracticeDatabase? _storage;
+  PracticeDatabase? get database => _storage;
   final _sessions = <String, Practice>{};
 
   static Future<PracticeBook> restore(PracticeDatabase db) async {
@@ -21,8 +22,11 @@ class PracticeBook extends ChangeNotifier {
   List<Practice> get sessions => _sessions.values.toList().reversed.toList();
   Practice? find(String id) => _sessions[id];
 
-  Future<Practice> start(Lesson lesson, PracticeMode mode) async {
-    final session = Practice.start(lesson, mode);
+  Future<Practice> start(Lesson lesson, PracticeMode mode, {String? id}) async {
+    final session = Practice.start(lesson, mode, id: id);
+    if (_sessions.containsKey(session.id)) {
+      throw StateError('Practice already exists');
+    }
     await _storage?.create(session);
     _sessions[session.id] = session;
     notifyListeners();

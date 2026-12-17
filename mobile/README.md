@@ -15,4 +15,6 @@ flutter build apk --debug
 
 应用入口在 [main.dart](lib/main.dart)。[练习内容](lib/practice/lesson.dart)、[本机朗读](lib/practice/reader.dart)与[练习页](lib/ui/practice_page.dart)分开。[本机数据库](lib/data/practice_database.dart)保存题目与已提交的答案。直接返回可保留进度，重新进入时从下一道未完成的题目继续。记录页支持单条删除，设置页可清空。未提交的草稿不会保存。
 
-没有读取仓库根目录的环境变量文件。设置页可为千问或 BosonAI 输入自己的 API Key，可选择仅本次使用或用 Android Keystore 加密保存，当前版本还不会发起模型请求。录音需要用户允许麦克风权限，系统语音服务需要本地英语语音包。数据库没有额外文件加密，请勿把密钥或私密资料填入练习题。iOS 工程待 macOS 编译验证。
+手机端不会读取仓库根目录 `.env`，也不会把供应商 API Key 编译进应用。联网模式通过 `--dart-define=COACH_BACKEND_URL=https://后端域名` 连接 FastAPI，后端从 `.env` 读取 ASR、LLM、TTS 和其他供应商配置。设置页的 API Key 输入保留给后续 BYOK 方案，当前联网模式不使用它。录音需要用户允许麦克风权限，系统语音服务需要本地英语语音包。数据库没有额外文件加密，请勿把密钥或私密资料填入练习题。iOS 工程待 macOS 编译验证。
+
+联网模式的 FastAPI 入口为 `/api/session/start` 和 `/api/realtime/{session_id}`。本地开发地址示例为 `--dart-define=COACH_BACKEND_URL=http://10.0.2.2:8000`，真机应使用设备可访问的 HTTPS 域名。此连接方式尚未做真机和真实供应商验收。

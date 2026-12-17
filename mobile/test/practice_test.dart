@@ -39,7 +39,7 @@ Future<void> launch(WidgetTester t, PracticeBook book, Reader reader) async {
 
 void main() {
   for (final scene in Scene.values) {
-    for (final mode in PracticeMode.values) {
+    for (final mode in [PracticeMode.guided, PracticeMode.listening]) {
       testWidgets(
         '${scene.name} ${mode.name} reaches review without invented learner text',
         (t) async {

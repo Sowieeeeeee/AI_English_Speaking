@@ -218,6 +218,7 @@ class RealtimeTurnCoordinator {
     final generation = _generation!;
     final status = switch (event.type) {
       RealtimeEventType.transcript => RealtimeTurnStatus.partial,
+      RealtimeEventType.assistantText => null,
       RealtimeEventType.completed => RealtimeTurnStatus.completed,
       RealtimeEventType.cancelled => RealtimeTurnStatus.cancelled,
       RealtimeEventType.error => RealtimeTurnStatus.failed,
@@ -234,7 +235,9 @@ class RealtimeTurnCoordinator {
         userTranscript: event.type == RealtimeEventType.transcript
             ? event.text
             : null,
-        assistantText: event.type == RealtimeEventType.completed
+        assistantText:
+            event.type == RealtimeEventType.completed ||
+                event.type == RealtimeEventType.assistantText
             ? event.text
             : null,
       ),

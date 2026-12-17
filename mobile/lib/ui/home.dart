@@ -7,6 +7,7 @@ import '../practice/lesson.dart';
 import '../practice/reader.dart';
 import '../practice/voice.dart';
 import '../security/credential_store.dart';
+import '../realtime/backend_gateway.dart';
 import 'common.dart';
 import 'practice_page.dart';
 
@@ -17,11 +18,13 @@ class Home extends StatefulWidget {
     required this.reader,
     this.voice,
     this.credentials,
+    this.backend,
   });
   final PracticeBook book;
   final PromptReader reader;
   final VoiceInput? voice;
   final CredentialStore? credentials;
+  final BackendGatewayClient? backend;
 
   @override
   State<Home> createState() => _HomeState();
@@ -210,7 +213,7 @@ class _HomeState extends State<Home> {
     );
   }
 
-  Future<void> open(Practice session) async {
+  Future<void> open(Practice session, {String openingReply = ''}) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PracticePage(
@@ -219,6 +222,8 @@ class _HomeState extends State<Home> {
           voice: widget.voice,
           rate: rate,
           initial: session,
+          backend: widget.backend,
+          openingReply: openingReply,
         ),
       ),
     );
@@ -235,8 +240,27 @@ class _HomeState extends State<Home> {
       final lesson = scene == Scene.custom
           ? Lesson.custom(title.text, role.text, opening.text)
           : Lesson.forScene(scene);
-      final session = await widget.book.start(lesson, mode);
-      if (mounted) await open(session);
+      var openingReply = '';
+      String? remoteId;
+      if (mode == PracticeMode.realtime) {
+        final backend = widget.backend;
+        if (backend == null || widget.voice == null) {
+          throw const BackendGatewayException('请先配置后端地址并使用支持录音的平台');
+        }
+        final remote = await backend.startSession(
+          scenarioId: switch (scene) {
+            Scene.dining => 'ordering',
+            _ => scene.name,
+          },
+          mode: 'realtime',
+          customSceneDescription: scene == Scene.custom ? opening.text : '',
+          customAiRole: scene == Scene.custom ? role.text : '',
+        );
+        remoteId = remote.id;
+        openingReply = remote.openingReply;
+      }
+      final session = await widget.book.start(lesson, mode, id: remoteId);
+      if (mounted) await open(session, openingReply: openingReply);
     } catch (_) {
       if (mounted) showFailure(context);
     } finally {
@@ -431,7 +455,7 @@ class _HomeState extends State<Home> {
               SegmentedButton<PracticeMode>(
                 showSelectedIcon: false,
                 expandedInsets: EdgeInsets.zero,
-                segments: const [
+                segments: [
                   ButtonSegment(
                     value: PracticeMode.guided,
                     icon: Icon(Icons.article_outlined),
@@ -442,6 +466,12 @@ class _HomeState extends State<Home> {
                     icon: Icon(Icons.headphones_rounded),
                     label: Text('听题练习'),
                   ),
+                  if (widget.backend != null && widget.voice != null)
+                    const ButtonSegment(
+                      value: PracticeMode.realtime,
+                      icon: Icon(Icons.wifi_tethering_rounded),
+                      label: Text('联网对话'),
+                    ),
                 ],
                 selected: {mode},
                 onSelectionChanged: (v) => setState(() => mode = v.single),

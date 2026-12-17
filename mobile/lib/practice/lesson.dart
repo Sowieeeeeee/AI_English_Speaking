@@ -12,7 +12,8 @@ enum Scene {
 
 enum PracticeMode {
   guided('看题练习'),
-  listening('听题练习');
+  listening('听题练习'),
+  realtime('联网对话');
 
   const PracticeMode(this.label);
   final String label;
@@ -129,13 +130,14 @@ class Practice {
     this.ended,
   });
 
-  factory Practice.start(Lesson lesson, PracticeMode mode) => Practice(
-    id: const Uuid().v4(),
-    lesson: lesson,
-    mode: mode,
-    started: DateTime.now(),
-    answers: const [],
-  );
+  factory Practice.start(Lesson lesson, PracticeMode mode, {String? id}) =>
+      Practice(
+        id: id ?? const Uuid().v4(),
+        lesson: lesson,
+        mode: mode,
+        started: DateTime.now(),
+        answers: const [],
+      );
 
   final String id;
   final Lesson lesson;

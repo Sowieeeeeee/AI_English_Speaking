@@ -6,6 +6,10 @@ import '../practice/book.dart';
 import '../practice/lesson.dart';
 import '../practice/reader.dart';
 import '../practice/voice.dart';
+import '../realtime/backend_gateway.dart';
+import '../realtime/practice_controller.dart';
+import '../realtime/realtime_client.dart';
+import '../realtime/turn_coordinator.dart';
 import 'common.dart';
 
 class PracticePage extends StatefulWidget {
@@ -16,12 +20,16 @@ class PracticePage extends StatefulWidget {
     required this.reader,
     this.voice,
     required this.rate,
+    this.backend,
+    this.openingReply = '',
   });
   final PracticeBook book;
   final Practice initial;
   final PromptReader reader;
   final VoiceInput? voice;
   final double rate;
+  final BackendGatewayClient? backend;
+  final String openingReply;
 
   @override
   State<PracticePage> createState() => _PracticePageState();
@@ -39,18 +47,41 @@ class _PracticePageState extends State<PracticePage>
       example = false;
   int generation = 0;
   bool get listening => session.mode == PracticeMode.listening;
+  bool get realtime => session.mode == PracticeMode.realtime;
   bool inFront = true;
   Uint8List? voiceClip;
   bool voiceBusy = false;
   String? voiceMessage;
   int voiceGesture = 0;
+  RealtimePracticeController? realtimeController;
+  String? realtimeMessage;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.voice?.addListener(onVoiceChanged);
+    _initRealtime();
     autoRead();
+  }
+
+  void _initRealtime() {
+    if (!realtime || widget.backend == null || widget.voice == null) return;
+    final database = widget.book.database;
+    if (database == null) return;
+    final client = RealtimeClient(
+      sessionId: session.id,
+      transport: widget.backend!.transportFor(session.id),
+    );
+    final coordinator = RealtimeTurnCoordinator(
+      client: client,
+      database: database,
+    );
+    realtimeController = RealtimePracticeController(
+      sessionId: session.id,
+      coordinator: coordinator,
+      input: widget.voice!,
+    )..addListener(onRealtimeChanged);
   }
 
   void autoRead() {
@@ -66,6 +97,15 @@ class _PracticePageState extends State<PracticePage>
     unawaited(widget.reader.stop());
     if (mounted && reading) setState(() => reading = false);
     unawaited(stopVoice());
+    if (realtime) {
+      unawaited(realtimeController?.cancelTurn() ?? Future<void>.value());
+    }
+  }
+
+  void onRealtimeChanged() {
+    if (mounted) {
+      setState(() => realtimeMessage = realtimeController?.failureMessage);
+    }
   }
 
   Future<void> stopVoice() async {
@@ -89,6 +129,11 @@ class _PracticePageState extends State<PracticePage>
     unawaited(widget.reader.stop());
     widget.voice?.removeListener(onVoiceChanged);
     unawaited(widget.voice?.stopAll() ?? Future<void>.value());
+    final controller = realtimeController;
+    if (controller != null) {
+      controller.removeListener(onRealtimeChanged);
+      unawaited(controller.close());
+    }
     notes.dispose();
     scroll.dispose();
     super.dispose();
@@ -236,10 +281,114 @@ class _PracticePageState extends State<PracticePage>
       ),
       body: PageBody(
         controller: scroll,
-        children: session.finished ? summary() : practice(),
+        children: session.finished
+            ? summary()
+            : realtime
+            ? realtimePractice()
+            : practice(),
       ),
     ),
   );
+
+  List<Widget> realtimePractice() {
+    final controller = realtimeController;
+    final theme = Theme.of(context);
+    if (controller == null) {
+      return [const Text('联网对话暂不可用，请检查后端地址和录音权限。')];
+    }
+    final state = controller.state;
+    final canCommit =
+        state == RealtimePracticeState.awaitingResponse ||
+        state == RealtimePracticeState.playing;
+    return [
+      Text('${session.lesson.role} · 联网对话'),
+      const SizedBox(height: 12),
+      Text('第 ${session.index + 1} / ${session.lesson.prompts.length} 轮'),
+      const SizedBox(height: 22),
+      Panel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('AI 回复', style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            Text(
+              controller.assistantText ??
+                  (session.index == 0 && widget.openingReply.isNotEmpty
+                      ? widget.openingReply
+                      : '等待你的回答。'),
+              style: const TextStyle(fontSize: 20, height: 1.35),
+            ),
+            if (controller.transcript != null) ...[
+              const SizedBox(height: 14),
+              const Text('本轮转写'),
+              const SizedBox(height: 5),
+              Text(controller.transcript!),
+            ],
+          ],
+        ),
+      ),
+      const SizedBox(height: 18),
+      GestureDetector(
+        onLongPressStart: (_) async {
+          if (state == RealtimePracticeState.idle) await controller.startTurn();
+        },
+        onLongPressEnd: (_) async {
+          if (controller.recording) await controller.finishTurn();
+        },
+        onLongPressCancel: () => unawaited(controller.cancelTurn()),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 70),
+          decoration: BoxDecoration(
+            color: controller.recording
+                ? const Color(0xffffe5e5)
+                : const Color(0xffedf3ff),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: controller.recording
+                  ? const Color(0xffd84a4a)
+                  : theme.colorScheme.primary,
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                controller.recording
+                    ? Icons.mic_rounded
+                    : Icons.mic_none_rounded,
+                color: controller.recording
+                    ? const Color(0xffc12d2d)
+                    : theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 9),
+              Text(controller.recording ? '松手提交本轮' : '按住说话'),
+            ],
+          ),
+        ),
+      ),
+      if (realtimeMessage != null) ...[
+        const SizedBox(height: 8),
+        Text(realtimeMessage!),
+      ],
+      if (canCommit) ...[
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: () async {
+            await controller.finishPlayback(0);
+            if (!mounted) return;
+            final text = controller.transcript?.trim() ?? '';
+            await save(session.advance(Answer(text, AnswerSource.spoken)));
+          },
+          child: Text(
+            session.index == session.lesson.prompts.length - 1
+                ? '保存本轮并完成'
+                : '保存本轮，下一轮',
+          ),
+        ),
+      ],
+    ];
+  }
 
   List<Widget> practice() {
     final question = session.current;

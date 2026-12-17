@@ -7,11 +7,22 @@ import 'practice/book.dart';
 import 'practice/reader.dart';
 import 'practice/voice.dart';
 import 'security/credential_store.dart';
+import 'realtime/backend_gateway.dart';
 import 'ui/home.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const Startup());
+}
+
+BackendGatewayClient? _createBackendGateway() {
+  const raw = String.fromEnvironment('COACH_BACKEND_URL');
+  if (raw.trim().isEmpty) return null;
+  try {
+    return BackendGatewayClient(config: BackendGatewayConfig.parse(raw));
+  } on BackendGatewayException {
+    return null;
+  }
 }
 
 class Startup extends StatefulWidget {
@@ -30,6 +41,7 @@ class _StartupState extends State<Startup> {
       defaultTargetPlatform == TargetPlatform.android
       ? DeviceCredentialStore()
       : null;
+  late final BackendGatewayClient? backend = _createBackendGateway();
 
   Future<PracticeBook> _open() async {
     final db = await PracticeDatabase.open();
@@ -51,6 +63,7 @@ class _StartupState extends State<Startup> {
           reader: reader,
           voice: voice,
           credentials: credentials,
+          backend: backend,
         );
       }
       return MaterialApp(
@@ -83,11 +96,13 @@ class CoachApp extends StatelessWidget {
     required this.reader,
     this.voice,
     this.credentials,
+    this.backend,
   });
   final PracticeBook book;
   final PromptReader reader;
   final VoiceInput? voice;
   final CredentialStore? credentials;
+  final BackendGatewayClient? backend;
 
   @override
   Widget build(BuildContext context) {
@@ -136,6 +151,7 @@ class CoachApp extends StatelessWidget {
         reader: reader,
         voice: voice,
         credentials: credentials,
+        backend: backend,
       ),
     );
   }

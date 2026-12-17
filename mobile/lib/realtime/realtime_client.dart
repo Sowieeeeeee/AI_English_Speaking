@@ -5,6 +5,7 @@ import 'dart:typed_data';
 enum RealtimeEventType {
   ready,
   transcript,
+  assistantText,
   audioDelta,
   completed,
   cancelled,
@@ -43,12 +44,20 @@ abstract interface class RealtimeTransport {
   Future<void> close();
 }
 
+abstract interface class RealtimeEventSource {
+  void bind(void Function(RealtimeEvent event) onEvent);
+}
+
 class RealtimeClient {
   RealtimeClient({
     required this.sessionId,
     required RealtimeTransport transport,
     this.maxQueuedAudioBytes = 512 * 1024,
-  }) : _transport = transport;
+  }) : _transport = transport {
+    if (transport case final RealtimeEventSource source) {
+      source.bind(accept);
+    }
+  }
 
   final String sessionId;
   final RealtimeTransport _transport;

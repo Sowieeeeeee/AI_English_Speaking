@@ -1,0 +1,105 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:speaking_coach/realtime/backend_gateway.dart';
+
+class RecordingHttpClient extends http.BaseClient {
+  http.Request? request;
+  int statusCode = 200;
+  String responseBody = '{}';
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    this.request = request as http.Request;
+    return http.StreamedResponse(
+      Stream<List<int>>.value(utf8.encode(responseBody)),
+      statusCode,
+      request: request,
+      headers: const {'content-type': 'application/json'},
+    );
+  }
+}
+
+void main() {
+  test('parses a backend URL and maps HTTPS to WSS', () {
+    final config = BackendGatewayConfig.parse('https://coach.example.com');
+    expect(
+      config.sessionStartUri().toString(),
+      'https://coach.example.com/api/session/start',
+    );
+    expect(
+      config.realtimeUri('session id').toString(),
+      'wss://coach.example.com/api/realtime/session%20id',
+    );
+  });
+
+  test('rejects unsafe backend URL forms', () {
+    for (final value in [
+      'ftp://coach.example.com',
+      'https://user:pass@coach.example.com',
+      'https://coach.example.com?token=secret',
+      'https://coach.example.com/#fragment',
+    ]) {
+      expect(
+        () => BackendGatewayConfig.parse(value),
+        throwsA(isA<BackendGatewayException>()),
+      );
+    }
+  });
+
+  test('starts a realtime backend session without exposing a key', () async {
+    final client = RecordingHttpClient()
+      ..responseBody = jsonEncode({
+        'session_id': 'server-session-1',
+        'role_label': 'Interviewer',
+        'opening_reply': 'Tell me about your work.',
+        'opening_audio_base64': '',
+        'opening_audio_mime': 'audio/mpeg',
+      });
+    final gateway = BackendGatewayClient(
+      config: BackendGatewayConfig.parse('https://coach.example.com'),
+      httpClient: client,
+    );
+
+    final session = await gateway.startSession(
+      scenarioId: 'interview',
+      mode: 'realtime',
+    );
+
+    expect(session.id, 'server-session-1');
+    expect(
+      client.request?.url.toString(),
+      'https://coach.example.com/api/session/start',
+    );
+    expect(client.request?.headers['authorization'], isNull);
+    expect(client.request?.body, contains('"scenario_id":"interview"'));
+    expect(client.request?.body, isNot(contains('api_key')));
+    gateway.close();
+  });
+
+  test(
+    'reports backend HTTP failures without returning response data',
+    () async {
+      final client = RecordingHttpClient()
+        ..statusCode = 503
+        ..responseBody = '{"detail":"provider key rejected"}';
+      final gateway = BackendGatewayClient(
+        config: BackendGatewayConfig.parse('https://coach.example.com'),
+        httpClient: client,
+      );
+
+      await expectLater(
+        gateway.startSession(scenarioId: 'interview', mode: 'realtime'),
+        throwsA(
+          isA<BackendGatewayException>().having(
+            (error) => error.message,
+            'message',
+            contains('HTTP 503'),
+          ),
+        ),
+      );
+      gateway.close();
+    },
+  );
+}

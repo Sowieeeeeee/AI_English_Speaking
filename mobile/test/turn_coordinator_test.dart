@@ -124,15 +124,12 @@ void main() {
         7_232,
       ]);
       expect(transport.commits, [1]);
-      await expectLater(
-        coordinator.markPlayed(820),
-        throwsA(isA<RealtimeTurnCoordinatorException>()),
-      );
+      expect(await coordinator.markPlayed(820), isTrue);
       final turn = (await database.loadRealtimeTurns(sessionId)).single;
       expect(turn.status, RealtimeTurnStatus.completed);
       expect(turn.userTranscript, 'I led the project.');
       expect(turn.assistantText, 'Tell me more about the result.');
-      expect(turn.playedMs, 0);
+      expect(turn.playedMs, 820);
       await coordinator.close();
     },
   );

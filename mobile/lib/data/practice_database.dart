@@ -297,6 +297,48 @@ class PracticeDatabase {
     });
   }
 
+  Future<bool> updateRealtimePlayback({
+    required String sessionId,
+    required int turnId,
+    required int generation,
+    required String eventId,
+    required int playedMs,
+    DateTime? updated,
+  }) async {
+    if (turnId <= 0 || generation <= 0 || eventId.trim().isEmpty) {
+      throw ArgumentError('Turn, generation and event ID are required');
+    }
+    if (playedMs < 0) {
+      throw ArgumentError('Played duration cannot be negative');
+    }
+    final timestamp = (updated ?? DateTime.now()).microsecondsSinceEpoch;
+    return _db.transaction((tx) async {
+      final rows = await tx.query(
+        'realtime_turns',
+        columns: const ['status'],
+        where: 'session_id = ? AND turn_id = ? AND generation = ?',
+        whereArgs: [sessionId, turnId, generation],
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+      final insertedEvent = await tx.insert('realtime_turn_events', {
+        'session_id': sessionId,
+        'turn_id': turnId,
+        'generation': generation,
+        'event_id': eventId,
+        'received': timestamp,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      if (insertedEvent == 0) return false;
+      final changed = await tx.update(
+        'realtime_turns',
+        {'last_event_id': eventId, 'played_ms': playedMs, 'updated': timestamp},
+        where: 'session_id = ? AND turn_id = ? AND generation = ?',
+        whereArgs: [sessionId, turnId, generation],
+      );
+      return changed == 1;
+    });
+  }
+
   Future<List<RealtimeTurn>> loadRealtimeTurns(String sessionId) async {
     final rows = await _db.query(
       'realtime_turns',

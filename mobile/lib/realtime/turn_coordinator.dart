@@ -18,12 +18,16 @@ class RealtimeTurnCoordinator {
   final RealtimeClient _client;
   final PracticeDatabase _database;
   late final StreamSubscription<RealtimeEvent> _events;
+  final _visibleEvents = StreamController<RealtimeEvent>.broadcast();
   Future<void> _writeQueue = Future<void>.value();
   Object? _eventWriteError;
   StackTrace? _eventWriteStack;
   String? _sessionId;
   int? _turnId;
   int? _generation;
+  String? _playbackSessionId;
+  int? _playbackTurnId;
+  int? _playbackGeneration;
   int _nextTurnId;
   bool _terminalPending = false;
   bool _disposed = false;
@@ -32,6 +36,14 @@ class RealtimeTurnCoordinator {
   int? get turnId => _turnId;
   int? get generation => _generation;
   bool get active => _turnId != null && !_terminalPending;
+  Stream<RealtimeEvent> get events => _visibleEvents.stream;
+
+  Uint8List? takeAudio() => _client.takeAudio();
+
+  void accept(RealtimeEvent event) {
+    _ensureOpen();
+    _client.accept(event);
+  }
 
   Future<void> startTurn({required String sessionId}) async {
     _ensureOpen();
@@ -59,6 +71,9 @@ class RealtimeTurnCoordinator {
     _sessionId = sessionId;
     _turnId = turnId;
     _generation = generation;
+    _playbackSessionId = null;
+    _playbackTurnId = null;
+    _playbackGeneration = null;
     _nextTurnId = turnId + 1;
     _terminalPending = false;
   }
@@ -138,15 +153,26 @@ class RealtimeTurnCoordinator {
     }
   }
 
-  Future<bool> markPlayed(int playedMs) async {
+  Future<void> fail({String eventId = 'local:failed'}) async {
     _ensureActive();
+    await _markFailed(eventId);
+  }
+
+  Future<bool> markPlayed(int playedMs) async {
+    _ensureOpen();
     if (playedMs < 0) throw ArgumentError('播放时长不能为负数');
+    final sessionId = _sessionId ?? _playbackSessionId;
+    final turnId = _turnId ?? _playbackTurnId;
+    final generation = _generation ?? _playbackGeneration;
+    if (sessionId == null || turnId == null || generation == null) {
+      throw const RealtimeTurnCoordinatorException('没有可更新播放进度的话轮');
+    }
     await _awaitQueuedWrites();
     return _enqueueWrite(
-      () => _database.updateRealtimeTurn(
-        sessionId: _sessionId!,
-        turnId: _turnId!,
-        generation: _generation!,
+      () => _database.updateRealtimePlayback(
+        sessionId: sessionId,
+        turnId: turnId,
+        generation: generation,
         eventId: 'local:played:$playedMs',
         playedMs: playedMs,
       ),
@@ -161,6 +187,7 @@ class RealtimeTurnCoordinator {
       await flushPendingWrites();
     } finally {
       await _client.close();
+      await _visibleEvents.close();
       _clearActive();
     }
   }
@@ -185,6 +212,7 @@ class RealtimeTurnCoordinator {
         event.turnId != _turnId) {
       return;
     }
+    _visibleEvents.add(event);
     final sessionId = _sessionId!;
     final turnId = _turnId!;
     final generation = _generation!;
@@ -218,6 +246,9 @@ class RealtimeTurnCoordinator {
               _sessionId == sessionId &&
               _turnId == turnId &&
               _generation == generation) {
+            _playbackSessionId = sessionId;
+            _playbackTurnId = turnId;
+            _playbackGeneration = generation;
             _clearActive();
           }
         },
@@ -228,6 +259,9 @@ class RealtimeTurnCoordinator {
               _sessionId == sessionId &&
               _turnId == turnId &&
               _generation == generation) {
+            _playbackSessionId = sessionId;
+            _playbackTurnId = turnId;
+            _playbackGeneration = generation;
             _clearActive();
           }
         },

@@ -38,6 +38,8 @@ flutter build apk --debug
 SHA-256: DEF8E0EB55A23FBFC6AD1A38A755D333D846477CD075B3ACF6EA46649BDC96CE
 ```
 
+本次 APK 构建没有注入 `COACH_BACKEND_URL`，用途是验证原生音频流和编译链。联网真机包需要使用实际 HTTPS 后端地址重新构建，例如 `flutter build apk --debug --dart-define=COACH_BACKEND_URL=https://<后端域名>`。
+
 ## 剩余边界
 
 Android APK 只完成了开发机构建，没有安装到真机。真机麦克风权限、外放和耳机播放、蓝牙、来电、锁屏、网络切换、声学首声和自动判停仍待用户在 C14 验收。iOS 尚未在 macOS/Xcode 构建。当前不把这些未测项标为 C10 通过。

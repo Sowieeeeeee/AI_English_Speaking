@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -43,12 +44,18 @@ class FakeVoiceInput extends VoiceInput {
   int starts = 0;
   int stops = 0;
   int cancels = 0;
+  int streamingStarts = 0;
+  int streamingStops = 0;
+  final frames = StreamController<Uint8List>.broadcast();
 
   @override
   bool get recording => _recording;
 
   @override
   bool get playing => _playing;
+
+  @override
+  Stream<Uint8List> get audioFrames => frames.stream;
 
   @override
   Future<bool> startRecording() async {
@@ -69,6 +76,21 @@ class FakeVoiceInput extends VoiceInput {
   @override
   Future<void> cancelRecording() async {
     cancels++;
+    _recording = false;
+    notifyListeners();
+  }
+
+  @override
+  Future<bool> startStreaming() async {
+    streamingStarts++;
+    _recording = available;
+    notifyListeners();
+    return available;
+  }
+
+  @override
+  Future<void> stopStreaming() async {
+    streamingStops++;
     _recording = false;
     notifyListeners();
   }
@@ -115,8 +137,9 @@ void main() {
 
   RealtimePracticeController createController(
     FakeTransport transport,
-    FakeVoiceInput input,
-  ) {
+    FakeVoiceInput input, {
+    RealtimePracticeMode mode = RealtimePracticeMode.pushToTalk,
+  }) {
     final client = RealtimeClient(sessionId: sessionId, transport: transport);
     final coordinator = RealtimeTurnCoordinator(
       client: client,
@@ -126,6 +149,7 @@ void main() {
       sessionId: sessionId,
       coordinator: coordinator,
       input: input,
+      mode: mode,
     );
   }
 
@@ -196,4 +220,41 @@ void main() {
     expect(input.cancels, 1);
     await controller.close();
   });
+
+  test(
+    'continuous mode streams PCM and commits after a real silence window',
+    () async {
+      final transport = FakeTransport();
+      final input = FakeVoiceInput();
+      final controller = createController(
+        transport,
+        input,
+        mode: RealtimePracticeMode.continuous,
+      );
+      await controller.startTurn();
+      expect(input.streamingStarts, 1);
+      expect(controller.recording, isTrue);
+
+      final voiced = Uint8List.fromList([
+        for (var i = 0; i < 4096; i++) i.isEven ? 0xff : 0x7f,
+      ]);
+      final quiet = Uint8List(4096);
+      for (var i = 0; i < 3; i++) {
+        input.frames.add(voiced);
+      }
+      for (var i = 0; i < 8; i++) {
+        input.frames.add(quiet);
+      }
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(input.streamingStops, 0);
+      expect(transport.sent.length, 11);
+      expect(transport.commits, [1]);
+      expect(controller.state, RealtimePracticeState.awaitingResponse);
+      await controller.close();
+      await input.frames.close();
+    },
+  );
 }

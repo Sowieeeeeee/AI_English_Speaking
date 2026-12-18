@@ -213,7 +213,23 @@ class _HomeState extends State<Home> {
     );
   }
 
-  Future<void> open(Practice session, {String openingReply = ''}) async {
+  Future<void> open(
+    Practice session, {
+    String openingReply = '',
+    String openingAudioBase64 = '',
+  }) async {
+    if (openingReply.isEmpty &&
+        session.mode == PracticeMode.realtime &&
+        widget.backend != null) {
+      try {
+        final remote = await widget.backend!.resumeSession(session.id);
+        openingReply = remote.openingReply;
+        openingAudioBase64 = remote.openingAudioBase64;
+      } on BackendGatewayException catch (error) {
+        if (mounted) setState(() => credentialMessage = error.message);
+      }
+    }
+    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PracticePage(
@@ -224,6 +240,7 @@ class _HomeState extends State<Home> {
           initial: session,
           backend: widget.backend,
           openingReply: openingReply,
+          openingAudioBase64: openingAudioBase64,
         ),
       ),
     );
@@ -241,6 +258,7 @@ class _HomeState extends State<Home> {
           ? Lesson.custom(title.text, role.text, opening.text)
           : Lesson.forScene(scene);
       var openingReply = '';
+      var openingAudioBase64 = '';
       String? remoteId;
       if (mode == PracticeMode.realtime) {
         final backend = widget.backend;
@@ -258,9 +276,16 @@ class _HomeState extends State<Home> {
         );
         remoteId = remote.id;
         openingReply = remote.openingReply;
+        openingAudioBase64 = remote.openingAudioBase64;
       }
       final session = await widget.book.start(lesson, mode, id: remoteId);
-      if (mounted) await open(session, openingReply: openingReply);
+      if (mounted) {
+        await open(
+          session,
+          openingReply: openingReply,
+          openingAudioBase64: openingAudioBase64,
+        );
+      }
     } catch (_) {
       if (mounted) showFailure(context);
     } finally {

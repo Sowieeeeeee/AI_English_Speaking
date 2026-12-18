@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -22,6 +23,7 @@ class PracticePage extends StatefulWidget {
     required this.rate,
     this.backend,
     this.openingReply = '',
+    this.openingAudioBase64 = '',
   });
   final PracticeBook book;
   final Practice initial;
@@ -30,6 +32,7 @@ class PracticePage extends StatefulWidget {
   final double rate;
   final BackendGatewayClient? backend;
   final String openingReply;
+  final String openingAudioBase64;
 
   @override
   State<PracticePage> createState() => _PracticePageState();
@@ -55,6 +58,7 @@ class _PracticePageState extends State<PracticePage>
   int voiceGesture = 0;
   RealtimePracticeController? realtimeController;
   String? realtimeMessage;
+  bool continuousRealtime = false;
 
   @override
   void initState() {
@@ -62,6 +66,9 @@ class _PracticePageState extends State<PracticePage>
     WidgetsBinding.instance.addObserver(this);
     widget.voice?.addListener(onVoiceChanged);
     _initRealtime();
+    if (realtime && widget.openingAudioBase64.isNotEmpty) {
+      unawaited(_playOpeningAudio());
+    }
     autoRead();
   }
 
@@ -81,6 +88,7 @@ class _PracticePageState extends State<PracticePage>
       sessionId: session.id,
       coordinator: coordinator,
       input: widget.voice!,
+      mode: RealtimePracticeMode.pushToTalk,
     )..addListener(onRealtimeChanged);
   }
 
@@ -197,7 +205,9 @@ class _PracticePageState extends State<PracticePage>
 
   Future<void> beginVoice() async {
     final input = widget.voice;
-    if (input == null || saving || voiceBusy || reading) return;
+    if (input == null || saving || voiceBusy || reading || input.playing) {
+      return;
+    }
     final gesture = ++voiceGesture;
     await widget.reader.stop();
     if (!mounted || gesture != voiceGesture) return;
@@ -275,6 +285,20 @@ class _PracticePageState extends State<PracticePage>
     if (mounted) setState(() {});
   }
 
+  Future<void> _playOpeningAudio() async {
+    final input = widget.voice;
+    if (input == null) return;
+    try {
+      final pcm = Uint8List.fromList(base64Decode(widget.openingAudioBase64));
+      if (pcm.isEmpty || !await input.play(pcm)) {
+        return;
+      }
+      if (mounted) setState(() {});
+    } on FormatException {
+      // The spoken opening remains available as text when audio is malformed.
+    }
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !saving,
@@ -308,6 +332,39 @@ class _PracticePageState extends State<PracticePage>
     return [
       Text('${session.lesson.role} · 联网对话'),
       const SizedBox(height: 12),
+      SegmentedButton<RealtimePracticeMode>(
+        showSelectedIcon: false,
+        segments: const [
+          ButtonSegment(
+            value: RealtimePracticeMode.pushToTalk,
+            icon: Icon(Icons.touch_app_outlined),
+            label: Text('按住说话'),
+          ),
+          ButtonSegment(
+            value: RealtimePracticeMode.continuous,
+            icon: Icon(Icons.graphic_eq_rounded),
+            label: Text('连续对话'),
+          ),
+        ],
+        selected: {
+          continuousRealtime
+              ? RealtimePracticeMode.continuous
+              : RealtimePracticeMode.pushToTalk,
+        },
+        onSelectionChanged: (selection) {
+          final next = selection.single;
+          try {
+            controller.setMode(next);
+            setState(
+              () =>
+                  continuousRealtime = next == RealtimePracticeMode.continuous,
+            );
+          } on RealtimePracticeControllerException catch (error) {
+            setState(() => realtimeMessage = error.toString());
+          }
+        },
+      ),
+      const SizedBox(height: 10),
       Text('第 ${session.index + 1} / ${session.lesson.prompts.length} 轮'),
       const SizedBox(height: 22),
       Panel(
@@ -333,45 +390,62 @@ class _PracticePageState extends State<PracticePage>
         ),
       ),
       const SizedBox(height: 18),
-      GestureDetector(
-        onLongPressStart: (_) async {
-          if (state == RealtimePracticeState.idle) await controller.startTurn();
-        },
-        onLongPressEnd: (_) async {
-          if (controller.recording) await controller.finishTurn();
-        },
-        onLongPressCancel: () => unawaited(controller.cancelTurn()),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 70),
-          decoration: BoxDecoration(
-            color: controller.recording
-                ? const Color(0xffffe5e5)
-                : const Color(0xffedf3ff),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: controller.recording
-                  ? const Color(0xffd84a4a)
-                  : theme.colorScheme.primary,
-            ),
+      if (continuousRealtime)
+        FilledButton.icon(
+          onPressed: state == RealtimePracticeState.idle
+              ? () => controller.startTurn()
+              : controller.recording
+              ? () => controller.cancelTurn()
+              : null,
+          icon: Icon(
+            controller.recording
+                ? Icons.stop_circle_outlined
+                : Icons.graphic_eq_rounded,
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                controller.recording
-                    ? Icons.mic_rounded
-                    : Icons.mic_none_rounded,
+          label: Text(controller.recording ? '正在听，停顿后提交' : '开始连续对话'),
+        )
+      else
+        GestureDetector(
+          onLongPressStart: (_) async {
+            if (state == RealtimePracticeState.idle) {
+              await controller.startTurn();
+            }
+          },
+          onLongPressEnd: (_) async {
+            if (controller.recording) await controller.finishTurn();
+          },
+          onLongPressCancel: () => unawaited(controller.cancelTurn()),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 70),
+            decoration: BoxDecoration(
+              color: controller.recording
+                  ? const Color(0xffffe5e5)
+                  : const Color(0xffedf3ff),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
                 color: controller.recording
-                    ? const Color(0xffc12d2d)
+                    ? const Color(0xffd84a4a)
                     : theme.colorScheme.primary,
               ),
-              const SizedBox(width: 9),
-              Text(controller.recording ? '松手提交本轮' : '按住说话'),
-            ],
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  controller.recording
+                      ? Icons.mic_rounded
+                      : Icons.mic_none_rounded,
+                  color: controller.recording
+                      ? const Color(0xffc12d2d)
+                      : theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 9),
+                Text(controller.recording ? '松手提交本轮' : '按住说话'),
+              ],
+            ),
           ),
         ),
-      ),
       if (realtimeMessage != null) ...[
         const SizedBox(height: 8),
         Text(realtimeMessage!),
@@ -380,7 +454,9 @@ class _PracticePageState extends State<PracticePage>
         const SizedBox(height: 16),
         FilledButton(
           onPressed: () async {
-            await controller.finishPlayback(0);
+            if (controller.state != RealtimePracticeState.idle) {
+              await controller.finishPlayback(0);
+            }
             if (!mounted) return;
             final text = controller.transcript?.trim() ?? '';
             await save(session.advance(Answer(text, AnswerSource.spoken)));

@@ -13,7 +13,15 @@ abstract class VoiceInput extends ChangeNotifier {
   Future<bool> play(Uint8List pcm16);
   Future<void> stopPlayback();
 
+  /// Native 16 kHz mono PCM frames for continuous practice.
+  Stream<Uint8List> get audioFrames => const Stream<Uint8List>.empty();
+
+  Future<bool> startStreaming() async => false;
+
+  Future<void> stopStreaming() async {}
+
   Future<void> stopAll() async {
+    await stopStreaming();
     await cancelRecording();
     await stopPlayback();
   }
@@ -27,6 +35,9 @@ class DeviceVoiceInput extends VoiceInput {
   }
 
   final MethodChannel _channel;
+  final EventChannel _frameChannel = const EventChannel(
+    'speaking_coach/audio_frames',
+  );
   bool _recording = false;
   bool _playing = false;
   int _operation = 0;
@@ -36,6 +47,14 @@ class DeviceVoiceInput extends VoiceInput {
 
   @override
   bool get playing => _playing;
+
+  @override
+  Stream<Uint8List> get audioFrames =>
+      _frameChannel.receiveBroadcastStream().map(
+        (value) => value is Uint8List
+            ? value
+            : Uint8List.fromList(List<int>.from(value as List<dynamic>)),
+      );
 
   void _setRecording(bool value) {
     if (_recording == value) return;
@@ -102,6 +121,39 @@ class DeviceVoiceInput extends VoiceInput {
       // The desktop and iOS implementations do not expose this channel yet.
     } on PlatformException {
       // Clear the local state even when native audio has already stopped.
+    } finally {
+      _setRecording(false);
+    }
+  }
+
+  @override
+  Future<bool> startStreaming() async {
+    if (_recording || _playing) return false;
+    final operation = ++_operation;
+    try {
+      final ok = await _channel.invokeMethod<bool>('startStreaming') ?? false;
+      if (operation != _operation) {
+        if (ok) await _channel.invokeMethod<void>('stopStreaming');
+        return false;
+      }
+      _setRecording(ok);
+      return ok;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> stopStreaming() async {
+    ++_operation;
+    try {
+      await _channel.invokeMethod<void>('stopStreaming');
+    } on MissingPluginException {
+      // The platform does not expose continuous capture.
+    } on PlatformException {
+      // Always clear local state when native capture has already stopped.
     } finally {
       _setRecording(false);
     }

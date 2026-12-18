@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -17,20 +18,25 @@ enum RealtimePracticeState {
   closed,
 }
 
+enum RealtimePracticeMode { pushToTalk, continuous }
+
 class RealtimePracticeController extends ChangeNotifier {
   RealtimePracticeController({
     required String sessionId,
     required RealtimeTurnCoordinator coordinator,
     required VoiceInput input,
+    RealtimePracticeMode mode = RealtimePracticeMode.pushToTalk,
   }) : _sessionId = sessionId,
        _coordinator = coordinator,
-       _input = input {
+       _input = input,
+       _mode = mode {
     _events = _coordinator.events.listen(_handleEvent);
     _input.addListener(_handleInputChanged);
   }
 
   final RealtimeTurnCoordinator _coordinator;
   final VoiceInput _input;
+  RealtimePracticeMode _mode;
   final String _sessionId;
   late final StreamSubscription<RealtimeEvent> _events;
   RealtimePracticeState _state = RealtimePracticeState.idle;
@@ -40,6 +46,7 @@ class RealtimePracticeController extends ChangeNotifier {
   final _assistantAudio = BytesBuilder(copy: false);
   int _expectedPlaybackMs = 0;
   bool _audioReceived = false;
+  bool _responseComplete = false;
   bool _playbackStarted = false;
   bool _closed = false;
 
@@ -50,7 +57,30 @@ class RealtimePracticeController extends ChangeNotifier {
   bool get active => _state != RealtimePracticeState.idle && !_closed;
   bool get recording => _state == RealtimePracticeState.recording;
   bool get responseReady =>
-      _assistantText != null && (!_audioReceived || !_playbackStarted);
+      _responseComplete &&
+      _assistantText != null &&
+      (!_audioReceived || !_playbackStarted);
+
+  StreamSubscription<Uint8List>? _audioFrames;
+  bool _continuousSpeech = false;
+  bool _continuousHadSpeech = false;
+  bool _streamingStarted = false;
+  bool _continuousRestarting = false;
+  int _continuousSpeechMs = 0;
+  int _continuousSilenceMs = 0;
+  Future<void> _audioSendQueue = Future<void>.value();
+
+  RealtimePracticeMode get mode => _mode;
+  bool get continuous => _mode == RealtimePracticeMode.continuous;
+  bool get continuousRunning => continuous && _streamingStarted;
+
+  void setMode(RealtimePracticeMode value) {
+    _ensureOpen();
+    _ensureState(RealtimePracticeState.idle);
+    if (_mode == value) return;
+    _mode = value;
+    notifyListeners();
+  }
 
   Future<void> startTurn() async {
     _ensureOpen();
@@ -61,9 +91,24 @@ class RealtimePracticeController extends ChangeNotifier {
     _assistantAudio.clear();
     _expectedPlaybackMs = 0;
     _audioReceived = false;
+    _responseComplete = false;
     _playbackStarted = false;
+    _continuousSpeechMs = 0;
+    _continuousSilenceMs = 0;
+    _continuousHadSpeech = false;
     await _coordinator.startTurn(sessionId: _sessionId);
-    final started = await _input.startRecording();
+    if (continuous) {
+      if (!_streamingStarted) {
+        _audioFrames ??= _input.audioFrames.listen(_handleAudioFrame);
+        final streamingStarted = await _input.startStreaming();
+        if (!streamingStarted) {
+          await _fail('无法开始连续录音');
+          return;
+        }
+        _streamingStarted = true;
+      }
+    }
+    final started = continuous ? true : await _input.startRecording();
     if (!started) {
       await _fail('无法开始录音');
       return;
@@ -75,13 +120,18 @@ class RealtimePracticeController extends ChangeNotifier {
     _ensureOpen();
     _ensureState(RealtimePracticeState.recording);
     _setState(RealtimePracticeState.submitting);
-    final pcm16 = await _input.stopRecording();
-    if (pcm16 == null || pcm16.isEmpty) {
+    final pcm16 = continuous ? null : await _input.stopRecording();
+    if (continuous) {
+      await _audioSendQueue;
+    }
+    if ((!continuous && (pcm16 == null || pcm16.isEmpty)) ||
+        (continuous && !_continuousHadSpeech)) {
       await _fail('没有录到声音');
       return;
     }
     try {
-      await _coordinator.sendPcm(pcm16);
+      if (continuous) await _audioSendQueue;
+      if (!continuous) await _coordinator.sendPcm(pcm16!);
       await _coordinator.commit();
       _setState(RealtimePracticeState.awaitingResponse);
     } catch (error) {
@@ -99,7 +149,12 @@ class RealtimePracticeController extends ChangeNotifier {
     }
     _playbackStarted = false;
     _assistantAudio.clear();
+    _continuousSpeech = false;
+    _continuousHadSpeech = false;
+    _continuousSpeechMs = 0;
+    _continuousSilenceMs = 0;
     await _input.stopAll();
+    _streamingStarted = false;
     try {
       if (_coordinator.active) await _coordinator.interrupt();
     } catch (_) {
@@ -144,6 +199,9 @@ class RealtimePracticeController extends ChangeNotifier {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    await _audioFrames?.cancel();
+    _audioFrames = null;
+    _streamingStarted = false;
     await _events.cancel();
     _input.removeListener(_handleInputChanged);
     await _input.stopAll();
@@ -161,10 +219,12 @@ class RealtimePracticeController extends ChangeNotifier {
           _audioReceived = true;
         }
         _setState(RealtimePracticeState.playing);
+        if (_responseComplete) unawaited(_playAssistantAudio());
       case RealtimeEventType.transcript:
         _transcript = event.text;
         notifyListeners();
       case RealtimeEventType.completed:
+        _responseComplete = true;
         if (_state != RealtimePracticeState.playing) {
           _setState(RealtimePracticeState.awaitingResponse);
         }
@@ -202,6 +262,54 @@ class RealtimePracticeController extends ChangeNotifier {
       return;
     }
     notifyListeners();
+  }
+
+  void _handleAudioFrame(Uint8List frame) {
+    if (!continuous || !_streamingStarted || frame.isEmpty) return;
+    var sum = 0.0;
+    for (var i = 0; i + 1 < frame.length; i += 2) {
+      final sample = (frame[i] | (frame[i + 1] << 8));
+      final signed = sample >= 0x8000 ? sample - 0x10000 : sample;
+      sum += signed * signed;
+    }
+    final rms = math.sqrt(sum / (frame.length / 2));
+    final frameMs = math.max(1, (frame.length / 32).round());
+    if (rms > 700) {
+      if (_state == RealtimePracticeState.idle) {
+        unawaited(startTurn());
+        return;
+      }
+      if ((_state == RealtimePracticeState.playing ||
+              _state == RealtimePracticeState.awaitingResponse) &&
+          !_continuousRestarting) {
+        _continuousRestarting = true;
+        unawaited(
+          cancelTurn().then((_) => startTurn()).whenComplete(() {
+            _continuousRestarting = false;
+          }),
+        );
+        return;
+      }
+      if (!recording) return;
+      _audioSendQueue = _audioSendQueue.then(
+        (_) => _coordinator.sendPcm(frame),
+      );
+      _continuousSpeechMs += frameMs;
+      _continuousSilenceMs = 0;
+      _continuousSpeech = true;
+      _continuousHadSpeech = true;
+      return;
+    }
+    if (!recording) return;
+    _audioSendQueue = _audioSendQueue.then((_) => _coordinator.sendPcm(frame));
+    if (!_continuousSpeech) return;
+    _continuousSilenceMs += frameMs;
+    if (_continuousSilenceMs >= 900 && _continuousSpeechMs >= 250) {
+      _continuousSpeech = false;
+      _continuousSpeechMs = 0;
+      _continuousSilenceMs = 0;
+      unawaited(finishTurn());
+    }
   }
 
   Future<void> _fail(String message) async {

@@ -12,6 +12,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.EventChannel
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import android.util.Base64
@@ -27,6 +28,7 @@ import kotlin.math.max
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "speaking_coach/audio"
+        private const val FRAME_CHANNEL = "speaking_coach/audio_frames"
         private const val REQUEST_RECORD_AUDIO = 301
         private const val SAMPLE_RATE = 16_000
         private const val MAX_RECORD_BYTES = SAMPLE_RATE * 2 * 60
@@ -36,8 +38,11 @@ class MainActivity : FlutterActivity() {
     }
 
     private lateinit var channel: MethodChannel
+    private var frameSink: EventChannel.EventSink? = null
     private var permissionResult: MethodChannel.Result? = null
+    private var permissionStreaming = false
     @Volatile private var recording = false
+    @Volatile private var streaming = false
     private var recorder: AudioRecord? = null
     private var recordThread: Thread? = null
     private var recorded = ByteArrayOutputStream()
@@ -49,12 +54,27 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         channel.setMethodCallHandler(::handleCall)
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, FRAME_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    frameSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    frameSink = null
+                }
+            })
     }
 
     private fun handleCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "startRecording" -> startRecording(result)
             "stopRecording" -> result.success(stopRecording(false))
+            "startStreaming" -> startStreaming(result)
+            "stopStreaming" -> {
+                stopStreaming()
+                result.success(null)
+            }
             "cancelRecording" -> {
                 cancelPendingPermission()
                 stopRecording(true)
@@ -149,13 +169,29 @@ class MainActivity : FlutterActivity() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED) {
             permissionResult = result
+            permissionStreaming = false
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
             return
         }
-        result.success(beginRecording())
+        result.success(beginRecording(false))
     }
 
-    private fun beginRecording(): Boolean {
+    private fun startStreaming(result: MethodChannel.Result) {
+        if (recording || playback != null) {
+            result.success(false)
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED) {
+            permissionResult = result
+            permissionStreaming = true
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
+            return
+        }
+        result.success(beginRecording(true))
+    }
+
+    private fun beginRecording(streamFrames: Boolean): Boolean {
         val minimum = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -182,6 +218,7 @@ class MainActivity : FlutterActivity() {
         }
         recorded = ByteArrayOutputStream(MAX_RECORD_BYTES)
         recorder = audioRecord
+        streaming = streamFrames
         recording = true
         try {
             audioRecord.startRecording()
@@ -193,10 +230,15 @@ class MainActivity : FlutterActivity() {
         }
         recordThread = thread(name = "speaking-coach-record") {
             val chunk = ByteArray(4096)
-            val deadline = SystemClock.elapsedRealtime() + 60_000
+            val deadline = if (streamFrames) Long.MAX_VALUE else SystemClock.elapsedRealtime() + 60_000
             while (recording && SystemClock.elapsedRealtime() < deadline) {
                 val count = audioRecord.read(chunk, 0, chunk.size, AudioRecord.READ_BLOCKING)
                 if (count <= 0) continue
+                if (streaming) {
+                    val frame = chunk.copyOf(count)
+                    runOnUiThread { frameSink?.success(frame) }
+                    continue
+                }
                 synchronized(recorded) {
                     val room = MAX_RECORD_BYTES - recorded.size()
                     if (room <= 0) {
@@ -214,6 +256,7 @@ class MainActivity : FlutterActivity() {
     private fun stopRecording(discard: Boolean): ByteArray {
         val current = recorder ?: return ByteArray(0)
         recording = false
+        streaming = false
         try {
             current.stop()
         } catch (_: IllegalStateException) {
@@ -232,6 +275,11 @@ class MainActivity : FlutterActivity() {
             return ByteArray(0)
         }
         return synchronized(recorded) { recorded.toByteArray() }
+    }
+
+    private fun stopStreaming() {
+        streaming = false
+        if (recording) stopRecording(true)
     }
 
     private fun startPlayback(pcm: ByteArray): Boolean {
@@ -330,6 +378,7 @@ class MainActivity : FlutterActivity() {
     private fun cancelPendingPermission() {
         permissionResult?.success(false)
         permissionResult = null
+        permissionStreaming = false
     }
 
     override fun onRequestPermissionsResult(
@@ -341,8 +390,11 @@ class MainActivity : FlutterActivity() {
         if (requestCode != REQUEST_RECORD_AUDIO) return
         val result = permissionResult ?: return
         permissionResult = null
+        val streamingPermission = permissionStreaming
+        permissionStreaming = false
         result.success(
-            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && beginRecording(),
+            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED &&
+                beginRecording(streamingPermission),
         )
     }
 

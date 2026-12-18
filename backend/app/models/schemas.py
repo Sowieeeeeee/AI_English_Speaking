@@ -33,6 +33,10 @@ class SessionStartRequest(BaseModel):
         default="turn",
         description="turn: show transcript per turn; realtime: hide text during practice.",
     )
+    audio_format: Literal["mp3", "pcm16"] = Field(
+        default="mp3",
+        description="Realtime opening audio format. Mobile clients request pcm16.",
+    )
     custom_scene_description: str = Field(
         default="",
         description="Required when scenario_id is custom.",
@@ -104,6 +108,10 @@ class TranscriptResponse(BaseModel):
 
 class SessionEndRequest(BaseModel):
     session_id: str
+
+
+class SessionResumeRequest(BaseModel):
+    audio_format: Literal["mp3", "pcm16"] = "mp3"
 
 
 class ScoreDetail(BaseModel):

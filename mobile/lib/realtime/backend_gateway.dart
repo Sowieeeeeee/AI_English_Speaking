@@ -72,6 +72,7 @@ class BackendGatewayClient {
           body: jsonEncode({
             'scenario_id': scenarioId,
             'mode': mode,
+            if (mode == 'realtime') 'audio_format': 'pcm16',
             if (customSceneDescription.trim().isNotEmpty)
               'custom_scene_description': customSceneDescription.trim(),
             if (customAiRole.trim().isNotEmpty)
@@ -84,18 +85,7 @@ class BackendGatewayClient {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw BackendGatewayException('练习会话创建失败（HTTP ${response.statusCode}）');
     }
-    final body = _decodeObject(response.body);
-    final sessionId = body['session_id'];
-    if (sessionId is! String || sessionId.trim().isEmpty) {
-      throw const BackendGatewayException('后端没有返回会话标识');
-    }
-    return BackendSession(
-      id: sessionId,
-      roleLabel: body['role_label'] as String? ?? '',
-      openingReply: body['opening_reply'] as String? ?? '',
-      openingAudioBase64: body['opening_audio_base64'] as String? ?? '',
-      openingAudioMime: body['opening_audio_mime'] as String? ?? 'audio/mpeg',
-    );
+    return _parseSession(_decodeObject(response.body));
   }
 
   RealtimeTransport transportFor(String sessionId) {
@@ -117,6 +107,22 @@ class BackendGatewayClient {
     }
   }
 
+  Future<BackendSession> resumeSession(String sessionId) async {
+    final response = await _http
+        .post(
+          config.httpBase.resolve(
+            '/api/session/${Uri.encodeComponent(sessionId)}/resume',
+          ),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({'audio_format': 'pcm16'}),
+        )
+        .timeout(config.requestTimeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw BackendGatewayException('练习会话恢复失败（HTTP ${response.statusCode}）');
+    }
+    return _parseSession(_decodeObject(response.body));
+  }
+
   void close() => _http.close();
 
   static Map<String, dynamic> _decodeObject(String value) {
@@ -125,6 +131,20 @@ class BackendGatewayClient {
       throw const BackendGatewayException('后端返回格式错误');
     }
     return decoded;
+  }
+
+  static BackendSession _parseSession(Map<String, dynamic> body) {
+    final sessionId = body['session_id'];
+    if (sessionId is! String || sessionId.trim().isEmpty) {
+      throw const BackendGatewayException('后端没有返回会话标识');
+    }
+    return BackendSession(
+      id: sessionId,
+      roleLabel: body['role_label'] as String? ?? '',
+      openingReply: body['opening_reply'] as String? ?? '',
+      openingAudioBase64: body['opening_audio_base64'] as String? ?? '',
+      openingAudioMime: body['opening_audio_mime'] as String? ?? 'audio/mpeg',
+    );
   }
 }
 

@@ -74,6 +74,7 @@ void main() {
     );
     expect(client.request?.headers['authorization'], isNull);
     expect(client.request?.body, contains('"scenario_id":"interview"'));
+    expect(client.request?.body, contains('"audio_format":"pcm16"'));
     expect(client.request?.body, isNot(contains('api_key')));
     gateway.close();
   });
@@ -83,8 +84,8 @@ void main() {
       config: BackendGatewayConfig.parse('https://coach.example.com'),
     );
 
-    final transport = gateway.transportFor('server-session-1')
-        as BackendRealtimeTransport;
+    final transport =
+        gateway.transportFor('server-session-1') as BackendRealtimeTransport;
     expect(
       transport.uri.toString(),
       'wss://coach.example.com/api/realtime/server-session-1?audio_format=pcm16',
@@ -116,4 +117,30 @@ void main() {
       gateway.close();
     },
   );
+
+  test('resumes a realtime session without sending a credential', () async {
+    final client = RecordingHttpClient()
+      ..responseBody = jsonEncode({
+        'session_id': 'server-session-1',
+        'role_label': 'Interviewer',
+        'opening_reply': 'Welcome back.',
+        'opening_audio_base64': '',
+        'opening_audio_mime': 'audio/mpeg',
+      });
+    final gateway = BackendGatewayClient(
+      config: BackendGatewayConfig.parse('https://coach.example.com'),
+      httpClient: client,
+    );
+
+    final session = await gateway.resumeSession('server-session-1');
+
+    expect(session.openingReply, 'Welcome back.');
+    expect(
+      client.request?.url.toString(),
+      'https://coach.example.com/api/session/server-session-1/resume',
+    );
+    expect(client.request?.headers['authorization'], isNull);
+    expect(client.request?.body, contains('"audio_format":"pcm16"'));
+    gateway.close();
+  });
 }

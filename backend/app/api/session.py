@@ -13,6 +13,7 @@ from backend.app.models.schemas import (
     SessionEndRequest,
     SessionStartRequest,
     SessionStartResponse,
+    SessionResumeRequest,
     TranscriptResponse,
     TranscriptTurn,
 )
@@ -22,6 +23,7 @@ from backend.app.services.spoken_text import sanitize_for_speech
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/session", tags=["session"])
+SUPPORTED_AUDIO_FORMATS = frozenset({"mp3", "pcm16"})
 
 
 @dataclass
@@ -32,19 +34,31 @@ class StartRequestPayload:
     custom_scene_description: str = ""
     custom_ai_role: str = ""
     custom_user_role: str = ""
+    audio_format: str = "mp3"
 
 
-async def _maybe_synthesize_opening(text: str) -> tuple[str, str]:
+def _validate_audio_format(value: str) -> str:
+    audio_format = value.strip().lower()
+    if audio_format not in SUPPORTED_AUDIO_FORMATS:
+        raise HTTPException(status_code=400, detail="audio_format must be mp3 or pcm16")
+    return audio_format
+
+
+async def _maybe_synthesize_opening(
+    text: str,
+    *,
+    audio_format: str = "mp3",
+) -> tuple[str, str]:
     spoken = sanitize_for_speech(text)
     if not spoken.strip():
-        return "", "audio/mpeg"
+        return "", "audio/pcm" if audio_format == "pcm16" else "audio/mpeg"
     try:
-        audio_bytes, _, mime = await tts.synthesize(spoken)
+        audio_bytes, _, mime = await tts.synthesize(spoken, audio_format=audio_format)
         if audio_bytes:
             return base64.b64encode(audio_bytes).decode("ascii"), mime
     except Exception as exc:
         logger.warning("Opening TTS failed: %s", exc)
-    return "", "audio/mpeg"
+    return "", "audio/pcm" if audio_format == "pcm16" else "audio/mpeg"
 
 
 def _append_context_to_scene_description(
@@ -89,6 +103,7 @@ async def _parse_start_request(request: Request) -> StartRequestPayload:
             custom_scene_description=payload.custom_scene_description or "",
             custom_ai_role=payload.custom_ai_role or "",
             custom_user_role=payload.custom_user_role or "",
+            audio_format=_validate_audio_format(payload.audio_format),
         )
 
     if "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type:
@@ -107,6 +122,7 @@ async def _parse_start_request(request: Request) -> StartRequestPayload:
             custom_scene_description=str(form.get("custom_scene_description") or "").strip(),
             custom_ai_role=str(form.get("custom_ai_role") or "").strip(),
             custom_user_role=str(form.get("custom_user_role") or "").strip(),
+            audio_format=_validate_audio_format(str(form.get("audio_format") or "mp3")),
         )
 
     raise HTTPException(
@@ -175,7 +191,8 @@ async def start_session(request: Request) -> SessionStartResponse:
         role_label = scene_context.get("role_label") or role_label
         if session_mode == "realtime":
             opening_audio_base64, opening_audio_mime = await _maybe_synthesize_opening(
-                opening_reply
+                opening_reply,
+                audio_format=payload.audio_format,
             )
     else:
         derived_from_upload = bool(context_material)
@@ -204,7 +221,8 @@ async def start_session(request: Request) -> SessionStartResponse:
             scene_hint = scene_context.get("scene_hint") or scene_context.get("scene_hint_zh", "")
             if session_mode == "realtime":
                 opening_audio_base64, opening_audio_mime = await _maybe_synthesize_opening(
-                    opening_reply
+                    opening_reply,
+                    audio_format=payload.audio_format,
                 )
 
     record = await run_in_threadpool(
@@ -309,7 +327,10 @@ def autosave_session(session_id: str) -> dict:
 
 
 @router.post("/{session_id}/resume")
-def resume_session(session_id: str) -> SessionStartResponse:
+async def resume_session(
+    session_id: str,
+    body: SessionResumeRequest | None = None,
+) -> SessionStartResponse:
     """Resume an interrupted session."""
     record = session_store.get(session_id)
     if record is None or record.ended_at is not None:
@@ -327,6 +348,15 @@ def resume_session(session_id: str) -> SessionStartResponse:
             break
 
     scene_context = record.scene_context or {}
+    audio_format = body.audio_format if body is not None else "mp3"
+    opening_audio_base64 = ""
+    opening_audio_mime = "audio/pcm" if audio_format == "pcm16" else "audio/mpeg"
+    if opening_reply:
+        opening_audio_base64, opening_audio_mime = await _maybe_synthesize_opening(
+            opening_reply,
+            audio_format=audio_format,
+        )
+
     return SessionStartResponse(
         session_id=session_id,
         scenario_id=record.scenario_id,
@@ -342,8 +372,8 @@ def resume_session(session_id: str) -> SessionStartResponse:
         scene_hint=scene_context.get("scene_hint") or scene_context.get("scene_hint_zh") or "",
         scene_description=scene_context.get("scene_description") or scene_context.get("scene_description_zh") or "",
         mock_opening=True,
-        opening_audio_base64="",
-        opening_audio_mime="audio/mpeg",
+        opening_audio_base64=opening_audio_base64,
+        opening_audio_mime=opening_audio_mime,
         context_loaded=bool(record.context_material),
         context_type=(record.context_material or {}).get("context_type", ""),
         context_filename=(record.context_material or {}).get("filename", ""),

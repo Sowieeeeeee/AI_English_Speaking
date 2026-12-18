@@ -1,3 +1,4 @@
+import base64
 import io
 from pathlib import Path
 
@@ -149,6 +150,52 @@ def test_session_start_realtime_mode(monkeypatch: pytest.MonkeyPatch):
     assert data["opening_reply"]
     assert "Bella Pasta" not in data["opening_reply"]
     assert data["mock_opening"] is True
+
+
+def test_session_start_mobile_pcm16_opening(monkeypatch: pytest.MonkeyPatch):
+    from backend.app.api import session as session_api
+
+    seen_formats: list[str] = []
+
+    async def fake_synthesize(text: str, *, audio_format: str = "mp3"):
+        seen_formats.append(audio_format)
+        return b"\x01\x02", False, "audio/pcm"
+
+    monkeypatch.setattr(session_api.tts, "synthesize", fake_synthesize)
+    response = client.post(
+        "/api/session/start",
+        json={"scenario_id": "ordering", "mode": "realtime", "audio_format": "pcm16"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["opening_audio_mime"] == "audio/pcm"
+    assert base64.b64decode(data["opening_audio_base64"]) == b"\x01\x02"
+    assert seen_formats == ["pcm16"]
+
+
+def test_session_resume_mobile_pcm16_opening(monkeypatch: pytest.MonkeyPatch):
+    from backend.app.api import session as session_api
+
+    start = post_start_session(client, "ordering", mode="realtime")
+    session_id = start.json()["session_id"]
+    seen_formats: list[str] = []
+
+    async def fake_synthesize(text: str, *, audio_format: str = "mp3"):
+        seen_formats.append(audio_format)
+        return b"\x03\x04", False, "audio/pcm"
+
+    monkeypatch.setattr(session_api.tts, "synthesize", fake_synthesize)
+    response = client.post(
+        f"/api/session/{session_id}/resume",
+        json={"audio_format": "pcm16"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["opening_audio_mime"] == "audio/pcm"
+    assert base64.b64decode(data["opening_audio_base64"]) == b"\x03\x04"
+    assert seen_formats == ["pcm16"]
 
 
 def test_session_start_ordering_opening():

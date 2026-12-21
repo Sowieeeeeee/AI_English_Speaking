@@ -38,7 +38,7 @@ flutter build apk --debug
 SHA-256: DEF8E0EB55A23FBFC6AD1A38A755D333D846477CD075B3ACF6EA46649BDC96CE
 ```
 
-本次 APK 构建没有注入 `COACH_BACKEND_URL`，用途是验证原生音频流和编译链。联网真机包需要使用实际 HTTPS 后端地址重新构建，例如 `flutter build apk --debug --dart-define=COACH_BACKEND_URL=https://<后端域名>`。
+本次 APK 构建没有注入 `COACH_BACKEND_URL`，用途是验证原生音频流和编译链。联网真机包需要使用实际后端地址重新构建，例如 `flutter build apk --debug --dart-define=COACH_BACKEND_URL=https://<后端域名>`。为便于同一局域网内的临时联调，debug 变体允许 `http://<开发机局域网地址>:8000`，正式构建和外发仍只使用 HTTPS/WSS。正式 Android manifest 已声明 INTERNET 权限，避免 release 变体因只在 debug manifest 声明权限而无法联网。
 
 ## 剩余边界
 

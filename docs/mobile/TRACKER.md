@@ -25,7 +25,7 @@
 - [ ] [C07　手机音频与打断](PLAN.md#c07)　·　进行中，[C07a 本地录音与回听](evidence/C07a-audio.md)已完成自动检查　·　依赖 C05　·　G2
 - [ ] [C08　首选模型直连](PLAN.md#c08)　·　进行中，[C08a 契约层](evidence/C08a-contract.md)已完成假传输检查　·　依赖 C06 C07　·　G2
 - [ ] [C09　本地会话数据库](PLAN.md#c09)　·　进行中，[C09a 离线练习](evidence/C09a-storage.md)、[C09b 实时话轮](evidence/C09b-turns.md)、[C09c 话轮协调器](evidence/C09c-coordinator.md)已完成自动检查　·　依赖 C05　·　G2-01
-- [ ] [C10　双模式练习闭环](PLAN.md#c10)　·　代码、真实后端联调和 Android debug 构建已完成，待真机声学验收，[C10a 控制层](evidence/C10a-controller.md)、[C10b 后端网关](evidence/C10b-backend-gateway.md)、[C10c 播放收尾](evidence/C10c-playback.md)、[C10d 连接生命周期](evidence/C10d-connection-lifecycle.md)、[C10e PCM16 格式](evidence/C10e-pcm16.md)、[C10f C10 收口](evidence/C10f-closure.md)　·　依赖 C08 C09　·　G2
+- [ ] [C10　双模式练习闭环](PLAN.md#c10)　·　代码、真实后端联调和 Android debug 构建已完成，新增局域网联调包，待真机声学验收，[C10a 控制层](evidence/C10a-controller.md)、[C10b 后端网关](evidence/C10b-backend-gateway.md)、[C10c 播放收尾](evidence/C10c-playback.md)、[C10d 连接生命周期](evidence/C10d-connection-lifecycle.md)、[C10e PCM16 格式](evidence/C10e-pcm16.md)、[C10f C10 收口](evidence/C10f-closure.md)、[C10g 局域网联调包](evidence/C10g-lan-debug.md)　·　依赖 C08 C09　·　G2
 
 ### C　教学功能
 
@@ -106,6 +106,8 @@ C10d · 2026-12-17 · G2-01　实时 WebSocket 异常和远端关闭进入失败
 C10e · 2026-12-17 · G2-01　实时 WebSocket 增加音频格式协商。手机网关固定请求 16 kHz、单声道、16-bit PCM，Web 端省略参数时保持 MP3。Python 目标回归 15 项、Flutter 全套测试 44 项、静态分析通过。未做真实供应商、真机声学或 APK 构建验证。[验收记录](evidence/C10e-pcm16.md)
 
 C10f · 2026-12-18 · G2-01 / G5-01　完成连续 PCM 流、自动判停、插话重启、开场和恢复 PCM16、真实百炼两轮联调、Android debug APK 构建及全量回归。C10 当前只剩真机麦克风、播放、网络切换和声学时延验收，归入 C14，不把开发机结果当作真机通过。[验收记录](evidence/C10f-closure.md)
+
+C10g · 2026-12-21 · G2-01 / G5-01　补上正式 Android INTERNET 权限和仅 debug 的局域网 HTTP 联调开关。真实 FastAPI 健康检查和一条合成英语端到端链路通过，生成带本机局域网地址的 debug APK。当前机器没有连接 Android 设备，未把安装、声学、耳机、蓝牙、网络切换和系统中断记为通过。[验收记录](evidence/C10g-lan-debug.md)
 
 看 C04 的对比和手机直连依据，确认选用模型、鉴权方式、Android 和 iOS 顺序、首版功能、验收指标、后续任务与自动提交范围。可明确批准只做模拟原型。引入自建凭证服务、代管 Key、默认留存原音、云同步或新接收方，必须重新评估并确认变更。
 

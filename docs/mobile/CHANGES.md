@@ -40,6 +40,7 @@
 - **C10d · 实时连接生命周期与断线处理**　WebSocket 异常和远端关闭进入失败状态，主动关闭释放旧连接，失败连接拒绝继续提交，新增断线回归测试。`flutter analyze --no-pub` 无问题，Flutter 全套测试 43 项通过。未重新构建 Android 或 iOS，未做真实网络和真机验证。[验收记录](evidence/C10d-connection-lifecycle.md)
 - **C10e · 移动实时回复固定 PCM16**　实时 WebSocket 新增 `audio_format` 协商。Web 端省略参数时继续收到 MP3，手机网关固定请求 16 kHz、单声道、16-bit 原始 PCM，并把协议格式回显在 `ready` 事件。新增 Python 与 Flutter 回归测试。目标 Python 回归 15 项、Flutter 全套测试 44 项、静态分析通过。未做真实供应商、真机声学或 APK 构建验证。[验收记录](evidence/C10e-pcm16.md)
 - **C10f · C10 双模式闭环收口**　连续模式接入 Android `AudioRecord` PCM 帧流和本地 900 ms 静音判停，插话会先停止旧回复并重新开始话轮。联网会话的开场、恢复开场统一请求 PCM16，断开后可恢复同一服务端会话并继续多轮，结束和删除路径保持不变。真实百炼联调完成 ASR、LLM、PCM16 TTS、两轮恢复和会话收尾。Python 全量 299 项、Flutter 全量 46 项、`flutter analyze --no-pub`、`pip check` 和 Android debug APK 构建通过。未做真机声学、iOS 或正式签名验收。[验收记录](evidence/C10f-closure.md)
+- **C10g · Android 局域网联调包**　正式 manifest 补上 INTERNET 权限，debug 变体仅为同一局域网真机联调临时允许 HTTP，正式构建仍要求 HTTPS/WSS。真实 FastAPI 健康检查从本机和局域网地址均通过，合成英语真实链路返回非空转写、回复和 PCM16 音频。生成带 `COACH_BACKEND_URL=http://10.144.52.160:8000` 的 Android debug APK，SHA-256 为 `2FBEACEB1349EB2F91E7517405E9BB6FA0AACC94B6231096D36552122065EB3F`。未检测到真机，声学和网络切换仍待 C14。[验收记录](evidence/C10g-lan-debug.md)
 
 ## 2026-12-14
 

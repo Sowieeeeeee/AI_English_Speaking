@@ -34,11 +34,14 @@ class Startup extends StatefulWidget {
 class _StartupState extends State<Startup> {
   late Future<PracticeBook> _book = _open();
   late final reader = DeviceReader();
-  late final VoiceInput? voice = defaultTargetPlatform == TargetPlatform.android
+  late final VoiceInput? voice =
+      defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS
       ? DeviceVoiceInput()
       : null;
   late final CredentialStore? credentials =
-      defaultTargetPlatform == TargetPlatform.android
+      defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS
       ? DeviceCredentialStore()
       : null;
   late final BackendGatewayClient? backend = _createBackendGateway();

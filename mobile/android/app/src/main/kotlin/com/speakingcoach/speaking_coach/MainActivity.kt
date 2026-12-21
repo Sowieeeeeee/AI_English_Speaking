@@ -1,6 +1,8 @@
 package com.speakingcoach.speaking_coach
 
 import android.Manifest
+import android.content.Intent
+import android.database.Cursor
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -33,11 +35,14 @@ class MainActivity : FlutterActivity() {
         private const val SAMPLE_RATE = 16_000
         private const val MAX_RECORD_BYTES = SAMPLE_RATE * 2 * 60
         private const val CREDENTIALS = "speaking_coach_credentials"
+        private const val FILE_CHANNEL = "speaking_coach/files"
+        private const val PICK_FILE_REQUEST = 302
         private const val KEYSTORE = "AndroidKeyStore"
         private const val KEY_PREFIX = "speaking_coach_"
     }
 
     private lateinit var channel: MethodChannel
+    private lateinit var fileChannel: MethodChannel
     private var frameSink: EventChannel.EventSink? = null
     private var permissionResult: MethodChannel.Result? = null
     private var permissionStreaming = false
@@ -49,11 +54,26 @@ class MainActivity : FlutterActivity() {
     private var playback: AudioTrack? = null
     private var playbackRelease: AtomicBoolean? = null
     @Volatile private var playbackGeneration = 0
+    private var fileResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         channel.setMethodCallHandler(::handleCall)
+        fileChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FILE_CHANNEL)
+        fileChannel.setMethodCallHandler { call, result ->
+            if (call.method != "pickMaterial" || fileResult != null) {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            fileResult = result
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "text/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "text/markdown", "application/pdf"))
+            }
+            startActivityForResult(intent, PICK_FILE_REQUEST)
+        }
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, FRAME_CHANNEL)
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
@@ -396,6 +416,40 @@ class MainActivity : FlutterActivity() {
             grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED &&
                 beginRecording(streamingPermission),
         )
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_FILE_REQUEST) return
+        val callback = fileResult
+        fileResult = null
+        if (callback == null) return
+        if (resultCode != RESULT_OK || data?.data == null) {
+            callback.success(null)
+            return
+        }
+        val uri = data.data!!
+        try {
+            val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+                val buffer = ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                while (true) {
+                    val count = stream.read(chunk)
+                    if (count < 0) break
+                    buffer.write(chunk, 0, count)
+                    if (buffer.size() > 10 * 1024 * 1024) {
+                        throw IllegalArgumentException("file too large")
+                    }
+                }
+                buffer.toByteArray()
+            } ?: ByteArray(0)
+            var name = uri.lastPathSegment ?: "selected-material"
+            val cursor: Cursor? = contentResolver.query(uri, arrayOf("_display_name"), null, null, null)
+            cursor?.use { if (it.moveToFirst()) name = it.getString(0) }
+            callback.success(mapOf("name" to name, "bytes" to bytes))
+        } catch (_: Exception) {
+            callback.error("FILE_READ", "无法读取资料文件", null)
+        }
     }
 
     override fun onPause() {

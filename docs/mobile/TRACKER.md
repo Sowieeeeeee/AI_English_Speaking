@@ -35,9 +35,9 @@
 
 ### D　真机和交付
 
-- [ ] [C14　Android 内测验收](PLAN.md#c14)　·　未开始　·　依赖 C13　·　G2 G3 G1
-- [ ] [C15　iOS 适配与验收](PLAN.md#c15)　·　未开始　·　依赖 C13　·　G2 G3 G1 G4
-- [ ] [C16　发布候选复核](PLAN.md#c16)　·　未开始　·　依赖 C14 C15　·　G2
+- [ ] [C14　Android 内测验收](PLAN.md#c14)　·　进行中，验收脚本已完成，待真机　·　[准备记录](evidence/C14-android-readiness.md)　·　依赖 C13　·　G2 G3 G1
+- [ ] [C15　iOS 适配与验收](PLAN.md#c15)　·　源代码适配完成，阻塞于 macOS/Xcode/iPhone　·　[准备记录](evidence/C15-ios-readiness.md)　·　依赖 C13　·　G2 G3 G1 G4
+- [ ] [C16　发布候选复核](PLAN.md#c16)　·　复核材料和审计脚本完成，发布暂缓　·　[复核记录](evidence/C16-release-candidate.md)　·　依赖 C14 C15　·　G2
 
 **任务状态**　未开始 → 进行中 → 待验收 → 已完成。待审核、阻塞和待复测须写清原因、责任人、可继续的工作和恢复条件。撤销后恢复未完成状态，并保留原记录。跳过和未测不计通过。只有完成规定检查并记录证据才勾选。部分通过时按平台列明结果。
 

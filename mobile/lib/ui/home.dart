@@ -1,12 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
 
 import '../practice/book.dart';
 import '../practice/lesson.dart';
+import '../material/material_file_picker.dart';
 import '../practice/reader.dart';
 import '../practice/voice.dart';
 import '../security/credential_store.dart';
@@ -46,6 +45,7 @@ class _HomeState extends State<Home> {
   final opening = TextEditingController();
   final apiKey = TextEditingController();
   final materialSelection = TextEditingController();
+  final materialPicker = MaterialFilePicker();
   CredentialProvider provider = CredentialProvider.qwen;
   bool rememberKey = false;
   bool credentialBusy = false;
@@ -90,17 +90,10 @@ class _HomeState extends State<Home> {
       materialMessage = null;
     });
     try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const ['txt', 'md', 'pdf'],
-        withData: true,
-      );
-      if (result == null || result.files.isEmpty) return;
-      final file = result.files.single;
-      final bytes =
-          file.bytes ??
-          (file.path == null ? null : await File(file.path!).readAsBytes());
-      if (bytes == null || bytes.isEmpty) {
+      final file = await materialPicker.pick();
+      if (file == null) return;
+      final bytes = file.bytes;
+      if (bytes.isEmpty) {
         throw const BackendGatewayException('无法读取资料文件');
       }
       if (bytes.length > 10 * 1024 * 1024) {

@@ -44,6 +44,9 @@
 - **C11 · 资料驱动追问**　新增材料预览接口和手机选段流程。TXT/MD 本地预览，PDF 通过预览接口提取，只有用户确认的选段进入联网会话。选段摘要、页数和来源写入本机 SQLite，不保存原始文件或密钥。Python 资料/会话回归 32 项，Flutter 窄回归 13 项，静态分析通过。[验收记录](evidence/C11-material-grounding.md)
 - **C12 · 有证据的复盘**　结束后异步读取复盘结果，失败、无模型或无可靠转写显示未评估，不再以随机分数冒充失败。新增显式重新评估接口，页面区分真实和模拟结果。[验收记录](evidence/C12-review.md)
 - **C13 · 薄弱项与下次重练**　用户确认建议后创建带来源会话、目标和改写内容的短练习，重启可恢复，删除来源时级联清理重练。忽略建议不会创建练习。[验收记录](evidence/C13-repeat-practice.md)
+- **C14 · Android 内测验收准备**　新增 `scripts/mobile-c14-android.ps1`，自动核对 APK 摘要、包名、权限、ADB 设备数量和后端健康状态，并记录真机执行命令。当前没有连接 Android 真机，未把 C14 标记为通过。[准备记录](evidence/C14-android-readiness.md)
+- **C15 · iOS 适配准备**　Flutter iOS 入口启用，新增 AVAudioEngine PCM16 录音/播放桥、麦克风权限说明和 Keychain 凭证存储，并增加源文件就绪检查脚本。当前 Windows 环境没有 Xcode 或 iPhone，未把 iOS 编译、签名和真机验收标为通过。[准备记录](evidence/C15-ios-readiness.md)
+- **C16 · 发布候选复核**　新增发布候选审计脚本和隐私、权限、安装恢复、版本兼容与已知阻塞材料。当前候选结论为暂缓，等待 Android 真机 C14 和 macOS/iPhone C15 证据。[复核记录](evidence/C16-release-candidate.md)
 
 ## 2026-12-14
 

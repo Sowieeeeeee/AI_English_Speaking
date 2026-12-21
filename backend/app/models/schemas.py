@@ -43,6 +43,11 @@ class SessionStartRequest(BaseModel):
     )
     custom_ai_role: str = Field(default="", description="Optional AI role for custom scenario.")
     custom_user_role: str = Field(default="", description="Optional learner role for custom scenario.")
+    context_text: str = Field(
+        default="",
+        description="User-confirmed material excerpt. Only this selection is stored and sent to dialogue models.",
+    )
+    context_filename: str = Field(default="", description="Original material filename for citation only.")
 
 
 class SessionStartResponse(BaseModel):
@@ -127,6 +132,8 @@ class ScoreDetail(BaseModel):
 
 
 class TurnScore(BaseModel):
+    status: str = "completed"
+    error: str = ""
     scored_at: str = ""
     mock: bool = True
     turns: list[ScoreDetail] = []

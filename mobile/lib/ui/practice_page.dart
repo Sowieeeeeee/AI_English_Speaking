@@ -59,6 +59,10 @@ class _PracticePageState extends State<PracticePage>
   RealtimePracticeController? realtimeController;
   String? realtimeMessage;
   bool continuousRealtime = false;
+  BackendSessionSummary? review;
+  bool reviewBusy = false;
+  String? reviewMessage;
+  final dismissedReviews = <int>{};
 
   @override
   void initState() {
@@ -68,6 +72,9 @@ class _PracticePageState extends State<PracticePage>
     _initRealtime();
     if (realtime && widget.openingAudioBase64.isNotEmpty) {
       unawaited(_playOpeningAudio());
+    }
+    if (session.finished && realtime) {
+      unawaited(loadReview());
     }
     autoRead();
   }
@@ -170,6 +177,13 @@ class _PracticePageState extends State<PracticePage>
     setState(() => saving = true);
     try {
       await widget.book.save(session, next);
+      if (realtime && next.finished && widget.backend != null) {
+        try {
+          await widget.backend!.endSession(session.id);
+        } catch (_) {
+          // Keep the local completed session when remote scoring is delayed.
+        }
+      }
       if (!mounted) return;
       setState(() {
         session = next;
@@ -181,6 +195,7 @@ class _PracticePageState extends State<PracticePage>
       });
       if (scroll.hasClients) scroll.jumpTo(0);
       autoRead();
+      if (realtime && next.finished) unawaited(loadReview());
     } catch (_) {
       if (mounted) showFailure(context);
     } finally {
@@ -194,12 +209,68 @@ class _PracticePageState extends State<PracticePage>
       return;
     }
     if (mounted) await save(session.finish());
-    if (realtime && widget.backend != null) {
-      try {
-        await widget.backend!.endSession(session.id);
-      } catch (_) {
-        // The local session remains available if the remote close is delayed.
-      }
+    if (realtime) await loadReview();
+  }
+
+  Future<void> loadReview() async {
+    final backend = widget.backend;
+    if (!realtime || backend == null || reviewBusy) return;
+    setState(() {
+      reviewBusy = true;
+      reviewMessage = null;
+    });
+    try {
+      final result = await backend.getSessionSummary(session.id);
+      if (mounted) setState(() => review = result);
+    } on BackendGatewayException catch (error) {
+      if (mounted) setState(() => reviewMessage = error.message);
+    } finally {
+      if (mounted) setState(() => reviewBusy = false);
+    }
+  }
+
+  Future<void> retryReview() async {
+    final backend = widget.backend;
+    if (backend == null || reviewBusy) return;
+    setState(() {
+      reviewBusy = true;
+      reviewMessage = null;
+    });
+    try {
+      final result = await backend.rescoreSession(session.id);
+      if (mounted) setState(() => review = result);
+    } on BackendGatewayException catch (error) {
+      if (mounted) setState(() => reviewMessage = error.message);
+    } finally {
+      if (mounted) setState(() => reviewBusy = false);
+    }
+  }
+
+  Future<void> createRepeat(BackendScoreDetail score) async {
+    final correction = score.correction.trim();
+    final feedback = score.feedback.trim();
+    if (correction.isEmpty && feedback.isEmpty) return;
+    try {
+      final repeat = await widget.book.startRepeat(
+        source: session,
+        turnIndex: score.turnIndex,
+        target: feedback.isEmpty ? '更准确的表达' : feedback,
+        correction: correction.isEmpty ? '请保留原意并让句子更准确。' : correction,
+      );
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => PracticePage(
+            book: widget.book,
+            initial: repeat,
+            reader: widget.reader,
+            voice: widget.voice,
+            rate: widget.rate,
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) showFailure(context);
     }
   }
 
@@ -332,6 +403,32 @@ class _PracticePageState extends State<PracticePage>
     return [
       Text('${session.lesson.role} · 联网对话'),
       const SizedBox(height: 12),
+      if (session.material != null) ...[
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '已确认资料 · ${session.material!.filename}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              if (session.material!.outline.isNotEmpty) ...[
+                const SizedBox(height: 5),
+                Text(session.material!.outline),
+              ],
+              const SizedBox(height: 5),
+              Text(
+                session.material!.preview.isEmpty
+                    ? session.material!.excerpt
+                    : session.material!.preview,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
       SegmentedButton<RealtimePracticeMode>(
         showSelectedIcon: false,
         segments: const [
@@ -703,6 +800,90 @@ class _PracticePageState extends State<PracticePage>
     );
   }
 
+  List<Widget> reviewSummary() {
+    final current = review;
+    if (reviewBusy && current == null) {
+      return [
+        const Panel(child: Center(child: CircularProgressIndicator())),
+        const SizedBox(height: 14),
+      ];
+    }
+    if (current == null || !current.assessed || current.scores.isEmpty) {
+      return [
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '复盘',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                current?.scoringError.isNotEmpty == true
+                    ? '当前未完成评估：${current!.scoringError}'
+                    : '当前没有可展示的评估。缺少可靠转写或模型失败时不会填入随机分数。',
+              ),
+              if (widget.backend != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: reviewBusy ? null : retryReview,
+                    child: Text(reviewBusy ? '评估中…' : '重新评估'),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+      ];
+    }
+    return [
+      Panel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '复盘${current.scoringMock ? ' · 模拟结果' : ''}',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            for (final score in current.scores)
+              if (!dismissedReviews.contains(score.turnIndex)) ...[
+                Text(
+                  '第 ${score.turnIndex + 1} 条',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                if (score.feedback.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(score.feedback),
+                ],
+                if (score.correction.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text('建议表达：${score.correction}'),
+                ],
+                Row(
+                  children: [
+                    TextButton(
+                      onPressed: () => createRepeat(score),
+                      child: const Text('加入重练'),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => dismissedReviews.add(score.turnIndex)),
+                      child: const Text('忽略'),
+                    ),
+                  ],
+                ),
+                const Divider(),
+              ],
+          ],
+        ),
+      ),
+      const SizedBox(height: 14),
+    ];
+  }
+
   List<Widget> summary() => [
     const Icon(
       Icons.check_circle_outline_rounded,
@@ -717,6 +898,7 @@ class _PracticePageState extends State<PracticePage>
       ),
     ),
     const SizedBox(height: 22),
+    if (realtime && widget.backend != null) ...reviewSummary(),
     for (final (i, answer) in session.answers.indexed) ...[
       Panel(
         child: Column(

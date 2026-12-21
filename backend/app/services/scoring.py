@@ -101,6 +101,8 @@ def _mock_scoring(user_turns: list[dict], scenario_id: str) -> dict:
 
     kw = MOCK_KEYWORDS.get(scenario_id, MOCK_KEYWORDS["custom"])
     return {
+        "status": "mock",
+        "error": "",
         "scored_at": "",
         "mock": True,
         "turns": scored_turns,
@@ -153,7 +155,15 @@ async def _llm_scoring(user_turns: list[dict], scenario_id: str) -> dict:
             if response.is_error:
                 preview = response.text[:300]
                 logger.warning("LLM scoring error %s: %s", response.status_code, preview)
-                return _mock_scoring(user_turns, scenario_id)
+                return {
+                    "status": "failed",
+                    "error": f"LLM HTTP {response.status_code}",
+                    "scored_at": datetime.now(timezone.utc).isoformat(),
+                    "mock": False,
+                    "turns": [],
+                    "summary_audio_text": "",
+                    "keywords": [],
+                }
 
             body = response.json()
             content = body["choices"][0]["message"]["content"]
@@ -161,7 +171,15 @@ async def _llm_scoring(user_turns: list[dict], scenario_id: str) -> dict:
 
     except Exception as exc:
         logger.warning("LLM scoring failed, using mock: %s", exc)
-        return _mock_scoring(user_turns, scenario_id)
+        return {
+            "status": "failed",
+            "error": "LLM scoring failed",
+            "scored_at": datetime.now(timezone.utc).isoformat(),
+            "mock": False,
+            "turns": [],
+            "summary_audio_text": "",
+            "keywords": [],
+        }
 
     # Separate turn scores from summary object
     turns: list[dict] = []
@@ -182,6 +200,8 @@ async def _llm_scoring(user_turns: list[dict], scenario_id: str) -> dict:
             turns.append(item)
 
     return {
+        "status": "completed",
+        "error": "",
         "scored_at": datetime.now(timezone.utc).isoformat(),
         "mock": False,
         "turns": turns,
@@ -239,6 +259,8 @@ async def _score_session(transcript: list[dict], scenario_id: str) -> dict:
     user_turns = _user_turns_from_transcript(transcript)
     if not user_turns:
         return {
+            "status": "completed",
+            "error": "",
             "scored_at": datetime.now(timezone.utc).isoformat(),
             "mock": True,
             "turns": [],
@@ -247,10 +269,21 @@ async def _score_session(transcript: list[dict], scenario_id: str) -> dict:
         }
 
     api_key = _effective_llm_key()
-    if not api_key:
+    if not api_key and get_settings().mock_mode:
         result = _mock_scoring(user_turns, scenario_id)
         result["scored_at"] = datetime.now(timezone.utc).isoformat()
         return result
+
+    if not api_key:
+        return {
+            "status": "unavailable",
+            "error": "No scoring model is configured",
+            "scored_at": datetime.now(timezone.utc).isoformat(),
+            "mock": False,
+            "turns": [],
+            "summary_audio_text": "",
+            "keywords": [],
+        }
 
     return await _llm_scoring(user_turns, scenario_id)
 

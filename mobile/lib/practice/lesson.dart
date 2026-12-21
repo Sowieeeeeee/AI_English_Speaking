@@ -112,6 +112,89 @@ class Lesson {
   }
 }
 
+class MaterialContext {
+  const MaterialContext({
+    required this.filename,
+    required this.excerpt,
+    this.preview = '',
+    this.outline = '',
+    this.pageCount = 0,
+    this.extractionMethod = '',
+  });
+
+  final String filename;
+  final String excerpt;
+  final String preview;
+  final String outline;
+  final int pageCount;
+  final String extractionMethod;
+
+  Map<String, Object?> toMap() => {
+    'filename': filename,
+    'excerpt': excerpt,
+    'preview': preview,
+    'outline': outline,
+    'pageCount': pageCount,
+    'extractionMethod': extractionMethod,
+  };
+
+  static MaterialContext? fromMap(Object? value) {
+    if (value is! Map) return null;
+    final filename = value['filename'];
+    final excerpt = value['excerpt'];
+    if (filename is! String || excerpt is! String || excerpt.trim().isEmpty) {
+      return null;
+    }
+    return MaterialContext(
+      filename: filename,
+      excerpt: excerpt,
+      preview: value['preview'] as String? ?? '',
+      outline: value['outline'] as String? ?? '',
+      pageCount: (value['pageCount'] as num?)?.toInt() ?? 0,
+      extractionMethod: value['extractionMethod'] as String? ?? '',
+    );
+  }
+}
+
+class RepeatOrigin {
+  const RepeatOrigin({
+    required this.sourceSessionId,
+    required this.sourceTurnIndex,
+    required this.target,
+    required this.correction,
+  });
+
+  final String sourceSessionId;
+  final int sourceTurnIndex;
+  final String target;
+  final String correction;
+
+  Map<String, Object?> toMap() => {
+    'sourceSessionId': sourceSessionId,
+    'sourceTurnIndex': sourceTurnIndex,
+    'target': target,
+    'correction': correction,
+  };
+
+  static RepeatOrigin? fromMap(Object? value) {
+    if (value is! Map) return null;
+    final sourceSessionId = value['sourceSessionId'];
+    final target = value['target'];
+    final correction = value['correction'];
+    if (sourceSessionId is! String ||
+        target is! String ||
+        correction is! String) {
+      return null;
+    }
+    return RepeatOrigin(
+      sourceSessionId: sourceSessionId,
+      sourceTurnIndex: (value['sourceTurnIndex'] as num?)?.toInt() ?? 0,
+      target: target,
+      correction: correction,
+    );
+  }
+}
+
 enum AnswerSource { note, spoken, example }
 
 class Answer {
@@ -128,16 +211,25 @@ class Practice {
     required this.started,
     required this.answers,
     this.ended,
+    this.material,
+    this.repeatOrigin,
   });
 
-  factory Practice.start(Lesson lesson, PracticeMode mode, {String? id}) =>
-      Practice(
-        id: id ?? const Uuid().v4(),
-        lesson: lesson,
-        mode: mode,
-        started: DateTime.now(),
-        answers: const [],
-      );
+  factory Practice.start(
+    Lesson lesson,
+    PracticeMode mode, {
+    String? id,
+    MaterialContext? material,
+    RepeatOrigin? repeatOrigin,
+  }) => Practice(
+    id: id ?? const Uuid().v4(),
+    lesson: lesson,
+    mode: mode,
+    started: DateTime.now(),
+    answers: const [],
+    material: material,
+    repeatOrigin: repeatOrigin,
+  );
 
   final String id;
   final Lesson lesson;
@@ -145,6 +237,8 @@ class Practice {
   final DateTime started;
   final DateTime? ended;
   final List<Answer> answers;
+  final MaterialContext? material;
+  final RepeatOrigin? repeatOrigin;
   bool get finished => ended != null;
   int get index => answers.length;
   Prompt get current => lesson.prompts[index];
@@ -161,6 +255,8 @@ class Practice {
       started: started,
       answers: next,
       ended: next.length == lesson.prompts.length ? DateTime.now() : null,
+      material: material,
+      repeatOrigin: repeatOrigin,
     );
   }
 
@@ -173,5 +269,7 @@ class Practice {
           started: started,
           answers: answers,
           ended: DateTime.now(),
+          material: material,
+          repeatOrigin: repeatOrigin,
         );
 }

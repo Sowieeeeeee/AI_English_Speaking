@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.helpers import post_start_session
+from backend.app.core.session_store import session_store
 from backend.app.main import app
 
 client = TestClient(app)
@@ -59,6 +60,25 @@ def test_session_start_with_resume_upload():
     assert data["extraction_method"] == "text"
     assert "Python" in data["context_excerpt"]
     assert data["context_char_count"] > 0
+
+
+def test_session_start_with_confirmed_context_text_excludes_unselected_marker():
+    response = client.post(
+        "/api/session/start",
+        json={
+            "scenario_id": "interview",
+            "mode": "turn",
+            "context_text": "Selected resume paragraph",
+            "context_filename": "resume.txt",
+        },
+    )
+    assert response.status_code == 200
+    session_id = response.json()["session_id"]
+    record = session_store.get(session_id)
+    assert record is not None
+    material = record.context_material or {}
+    assert "Selected resume paragraph" in material.get("excerpt", "")
+    assert "UNSELECTED_MARKER" not in material.get("excerpt", "")
 
 
 def test_session_start_custom_scenario():

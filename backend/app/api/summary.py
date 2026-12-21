@@ -43,6 +43,8 @@ def get_session_summary(session_id: str) -> SessionSummaryResponse:
     if record.scoring:
         try:
             scoring_data = TurnScore(
+                status=record.scoring.get("status", "completed"),
+                error=record.scoring.get("error", ""),
                 scored_at=record.scoring.get("scored_at", ""),
                 mock=record.scoring.get("mock", True),
                 turns=[

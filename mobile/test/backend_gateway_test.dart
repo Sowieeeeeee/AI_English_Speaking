@@ -79,6 +79,36 @@ void main() {
     gateway.close();
   });
 
+  test(
+    'sends only the confirmed material excerpt when starting a session',
+    () async {
+      final client = RecordingHttpClient()
+        ..responseBody = jsonEncode({
+          'session_id': 'server-session-2',
+          'role_label': 'Interviewer',
+          'opening_reply': 'Tell me more.',
+          'opening_audio_base64': '',
+          'opening_audio_mime': 'audio/mpeg',
+        });
+      final gateway = BackendGatewayClient(
+        config: BackendGatewayConfig.parse('https://coach.example.com'),
+        httpClient: client,
+      );
+
+      await gateway.startSession(
+        scenarioId: 'interview',
+        mode: 'realtime',
+        contextText: 'Selected marker only',
+        contextFilename: 'resume.txt',
+      );
+
+      expect(client.request?.body, contains('Selected marker only'));
+      expect(client.request?.body, contains('resume.txt'));
+      expect(client.request?.body, isNot(contains('UNSELECTED_MARKER')));
+      gateway.close();
+    },
+  );
+
   test('requests raw PCM16 audio for the mobile realtime transport', () {
     final gateway = BackendGatewayClient(
       config: BackendGatewayConfig.parse('https://coach.example.com'),

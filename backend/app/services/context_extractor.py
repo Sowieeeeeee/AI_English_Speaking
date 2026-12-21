@@ -238,3 +238,44 @@ async def extract_context_material(
         **structure,
     }
     return result
+
+
+def build_context_material_from_text(
+    scenario_id: str,
+    text: str,
+    *,
+    filename: str = "selected-material.txt",
+) -> dict:
+    """Build a material record from text explicitly selected by the client.
+
+    This path intentionally receives only the confirmed excerpt. It cannot recover
+    or forward text that the client left out of the selection.
+    """
+    spec = get_context_spec(scenario_id)
+    if spec is None:
+        raise HTTPException(status_code=400, detail=f"No context upload for scenario: {scenario_id}")
+    selected = (text or "").strip()
+    if not selected:
+        raise HTTPException(status_code=400, detail="Selected material is empty.")
+    if len(selected) > MAX_CONTEXT_CHARS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Selected material is too long (max {MAX_CONTEXT_CHARS} characters).",
+        )
+    pages, page_count = _pages_from_text(selected)
+    structure = material_structure.build_structure(pages, page_count=page_count)
+    excerpt = _truncate(material_structure.assemble_excerpt_from_pages(structure["pages"]))
+    return {
+        "context_type": spec.context_type,
+        "label_zh": spec.label_zh,
+        "label_en": spec.label_en,
+        "filename": filename or "selected-material.txt",
+        "char_count": len(excerpt),
+        "preview": _preview(excerpt),
+        "excerpt": excerpt,
+        "excerpt_summary": truncate_text(excerpt, DIALOGUE_EXCERPT_CHARS),
+        "prompt_label": _prompt_label(spec),
+        "extraction_method": "selected-text",
+        "mock_ocr": False,
+        **structure,
+    }

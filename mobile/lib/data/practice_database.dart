@@ -22,7 +22,7 @@ class PracticeDatabase {
     final db = await dbFactory.openDatabase(
       location,
       options: OpenDatabaseOptions(
-        version: 4,
+        version: 6,
         onCreate: (db, version) => migrate(db, 0, version),
         onUpgrade: migrate,
       ),
@@ -76,6 +76,12 @@ class PracticeDatabase {
         PRIMARY KEY(session_id, turn_id, event_id)
       )''');
     }
+    if (from < 5 && to >= 5) {
+      await db.execute("ALTER TABLE sessions ADD COLUMN context_json TEXT");
+    }
+    if (from < 6 && to >= 6) {
+      await db.execute("ALTER TABLE sessions ADD COLUMN origin_json TEXT");
+    }
   }
 
   Future<void> close() => _db.close();
@@ -96,6 +102,12 @@ class PracticeDatabase {
         for (final p in lesson.prompts) [p.line, p.tip, p.example],
       ]),
       'script_version': 1,
+      'context_json': session.material == null
+          ? null
+          : jsonEncode(session.material!.toMap()),
+      'origin_json': session.repeatOrigin == null
+          ? null
+          : jsonEncode(session.repeatOrigin!.toMap()),
     });
   }
 
@@ -170,6 +182,14 @@ class PracticeDatabase {
               ? null
               : DateTime.fromMicrosecondsSinceEpoch(ended),
           answers: List.unmodifiable(answers),
+          material: row['context_json'] == null
+              ? null
+              : MaterialContext.fromMap(
+                  jsonDecode(row['context_json'] as String),
+                ),
+          repeatOrigin: row['origin_json'] == null
+              ? null
+              : RepeatOrigin.fromMap(jsonDecode(row['origin_json'] as String)),
         ),
       );
     }
@@ -177,27 +197,34 @@ class PracticeDatabase {
   });
 
   Future<void> delete(String? id) => _db.transaction((tx) async {
-    final args = id == null ? null : [id];
-    await tx.delete(
-      'turns',
-      where: id == null ? null : 'session_id = ?',
-      whereArgs: args,
-    );
-    await tx.delete(
-      'sessions',
-      where: id == null ? null : 'id = ?',
-      whereArgs: args,
-    );
-    await tx.delete(
-      'realtime_turns',
-      where: id == null ? null : 'session_id = ?',
-      whereArgs: args,
-    );
-    await tx.delete(
-      'realtime_turn_events',
-      where: id == null ? null : 'session_id = ?',
-      whereArgs: args,
-    );
+    final ids = <String>[];
+    if (id == null) {
+      ids.addAll(
+        (await tx.query(
+          'sessions',
+          columns: const ['id'],
+        )).map((row) => row['id'] as String),
+      );
+    } else {
+      ids.add(id);
+      final dependent = await tx.query(
+        'sessions',
+        columns: const ['id'],
+        where: 'origin_json LIKE ?',
+        whereArgs: ['%"sourceSessionId":"$id"%'],
+      );
+      ids.addAll(dependent.map((row) => row['id'] as String));
+    }
+    if (ids.isEmpty) return;
+    final placeholders = List.filled(ids.length, '?').join(',');
+    for (final table in ['turns', 'realtime_turns', 'realtime_turn_events']) {
+      await tx.delete(
+        table,
+        where: 'session_id IN ($placeholders)',
+        whereArgs: ids,
+      );
+    }
+    await tx.delete('sessions', where: 'id IN ($placeholders)', whereArgs: ids);
   });
 
   Future<bool> beginRealtimeTurn({

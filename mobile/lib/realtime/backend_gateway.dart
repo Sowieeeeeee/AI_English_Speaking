@@ -18,6 +18,16 @@ class BackendGatewayConfig {
 
   Uri sessionStartUri() => httpBase.resolve('/api/session/start');
 
+  Uri contextPreviewUri() => httpBase.resolve('/api/context/preview');
+
+  Uri sessionSummaryUri(String sessionId) => httpBase.resolve(
+    '/api/session/${Uri.encodeComponent(sessionId)}/summary',
+  );
+
+  Uri sessionRescoreUri(String sessionId) => httpBase.resolve(
+    '/api/session/${Uri.encodeComponent(sessionId)}/rescore',
+  );
+
   Uri realtimeUri(String sessionId, {String? audioFormat}) {
     final scheme = switch (httpBase.scheme) {
       'https' => 'wss',
@@ -64,6 +74,8 @@ class BackendGatewayClient {
     String customSceneDescription = '',
     String customAiRole = '',
     String customUserRole = '',
+    String contextText = '',
+    String contextFilename = '',
   }) async {
     final response = await _http
         .post(
@@ -79,6 +91,10 @@ class BackendGatewayClient {
               'custom_ai_role': customAiRole.trim(),
             if (customUserRole.trim().isNotEmpty)
               'custom_user_role': customUserRole.trim(),
+            if (contextText.trim().isNotEmpty)
+              'context_text': contextText.trim(),
+            if (contextFilename.trim().isNotEmpty)
+              'context_filename': contextFilename.trim(),
           }),
         )
         .timeout(config.requestTimeout);
@@ -86,6 +102,27 @@ class BackendGatewayClient {
       throw BackendGatewayException('练习会话创建失败（HTTP ${response.statusCode}）');
     }
     return _parseSession(_decodeObject(response.body));
+  }
+
+  Future<BackendMaterialPreview> previewMaterial({
+    required String scenarioId,
+    required String filename,
+    required Uint8List bytes,
+  }) async {
+    if (bytes.isEmpty) {
+      throw const BackendGatewayException('资料文件为空');
+    }
+    final request = http.MultipartRequest('POST', config.contextPreviewUri())
+      ..fields['scenario_id'] = scenarioId
+      ..files.add(
+        http.MultipartFile.fromBytes('context_file', bytes, filename: filename),
+      );
+    final streamed = await _http.send(request).timeout(config.requestTimeout);
+    final body = await streamed.stream.bytesToString();
+    if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+      throw BackendGatewayException('资料预览失败（HTTP ${streamed.statusCode}）');
+    }
+    return BackendMaterialPreview.fromJson(_decodeObject(body));
   }
 
   RealtimeTransport transportFor(String sessionId) {
@@ -123,6 +160,26 @@ class BackendGatewayClient {
     return _parseSession(_decodeObject(response.body));
   }
 
+  Future<BackendSessionSummary> getSessionSummary(String sessionId) async {
+    final response = await _http
+        .get(config.sessionSummaryUri(sessionId))
+        .timeout(config.requestTimeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw BackendGatewayException('复盘读取失败（HTTP ${response.statusCode}）');
+    }
+    return BackendSessionSummary.fromJson(_decodeObject(response.body));
+  }
+
+  Future<BackendSessionSummary> rescoreSession(String sessionId) async {
+    final response = await _http
+        .post(config.sessionRescoreUri(sessionId))
+        .timeout(config.requestTimeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw BackendGatewayException('重新评估失败（HTTP ${response.statusCode}）');
+    }
+    return BackendSessionSummary.fromJson(_decodeObject(response.body));
+  }
+
   void close() => _http.close();
 
   static Map<String, dynamic> _decodeObject(String value) {
@@ -144,6 +201,7 @@ class BackendGatewayClient {
       openingReply: body['opening_reply'] as String? ?? '',
       openingAudioBase64: body['opening_audio_base64'] as String? ?? '',
       openingAudioMime: body['opening_audio_mime'] as String? ?? 'audio/mpeg',
+      material: BackendMaterialPreview.fromJson(body),
     );
   }
 }
@@ -155,6 +213,7 @@ class BackendSession {
     required this.openingReply,
     required this.openingAudioBase64,
     required this.openingAudioMime,
+    this.material,
   });
 
   final String id;
@@ -162,6 +221,160 @@ class BackendSession {
   final String openingReply;
   final String openingAudioBase64;
   final String openingAudioMime;
+  final BackendMaterialPreview? material;
+}
+
+class BackendMaterialPreview {
+  const BackendMaterialPreview({
+    this.filename = '',
+    this.excerpt = '',
+    this.preview = '',
+    this.outline = '',
+    this.pageCount = 0,
+    this.extractionMethod = '',
+    this.contextLoaded = false,
+    this.sections = const [],
+  });
+
+  final String filename;
+  final String excerpt;
+  final String preview;
+  final String outline;
+  final int pageCount;
+  final String extractionMethod;
+  final bool contextLoaded;
+  final List<Map<String, dynamic>> sections;
+
+  factory BackendMaterialPreview.fromJson(Map<String, dynamic> body) {
+    final rawSections = body['sections'];
+    return BackendMaterialPreview(
+      filename:
+          body['context_filename'] as String? ??
+          body['filename'] as String? ??
+          '',
+      excerpt:
+          body['context_excerpt'] as String? ??
+          body['excerpt'] as String? ??
+          '',
+      preview:
+          body['context_preview'] as String? ??
+          body['preview'] as String? ??
+          '',
+      outline:
+          body['context_outline'] as String? ??
+          body['outline_text'] as String? ??
+          '',
+      pageCount:
+          (body['context_page_count'] as num?)?.toInt() ??
+          (body['page_count'] as num?)?.toInt() ??
+          0,
+      extractionMethod: body['extraction_method'] as String? ?? '',
+      contextLoaded: body['context_loaded'] as bool? ?? false,
+      sections: rawSections is List
+          ? rawSections
+                .whereType<Map>()
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList()
+          : const [],
+    );
+  }
+}
+
+class BackendSessionSummary {
+  const BackendSessionSummary({
+    required this.sessionId,
+    required this.turns,
+    this.scoringStatus = 'unavailable',
+    this.scoringError = '',
+    this.scoringMock = true,
+    this.scores = const [],
+    this.contextFilename = '',
+  });
+
+  final String sessionId;
+  final List<BackendTranscriptTurn> turns;
+  final String scoringStatus;
+  final String scoringError;
+  final bool scoringMock;
+  final List<BackendScoreDetail> scores;
+  final String contextFilename;
+
+  bool get assessed => scoringStatus == 'completed' || scoringStatus == 'mock';
+
+  factory BackendSessionSummary.fromJson(Map<String, dynamic> body) {
+    final rawTurns = body['turns'];
+    final rawScoring = body['scoring'];
+    final scoring = rawScoring is Map<String, dynamic> ? rawScoring : null;
+    final rawScores = scoring?['turns'];
+    return BackendSessionSummary(
+      sessionId: body['session_id'] as String? ?? '',
+      turns: rawTurns is List
+          ? rawTurns
+                .whereType<Map>()
+                .map(
+                  (item) => BackendTranscriptTurn.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ),
+                )
+                .toList()
+          : const [],
+      scoringStatus: scoring?['status'] as String? ?? 'unavailable',
+      scoringError: scoring?['error'] as String? ?? '',
+      scoringMock: scoring?['mock'] as bool? ?? true,
+      scores: rawScores is List
+          ? rawScores
+                .whereType<Map>()
+                .map(
+                  (item) => BackendScoreDetail.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ),
+                )
+                .toList()
+                .toList()
+          : const [],
+      contextFilename: body['context_filename'] as String? ?? '',
+    );
+  }
+}
+
+class BackendTranscriptTurn {
+  const BackendTranscriptTurn({
+    required this.role,
+    required this.text,
+    this.kind,
+  });
+  final String role;
+  final String text;
+  final String? kind;
+  factory BackendTranscriptTurn.fromJson(Map<String, dynamic> body) =>
+      BackendTranscriptTurn(
+        role: body['role'] as String? ?? '',
+        text: body['text'] as String? ?? '',
+        kind: body['kind'] as String?,
+      );
+}
+
+class BackendScoreDetail {
+  const BackendScoreDetail({
+    required this.turnIndex,
+    this.feedback = '',
+    this.correction = '',
+    this.overall = 0,
+    this.hasChinese = false,
+  });
+  final int turnIndex;
+  final String feedback;
+  final String correction;
+  final int overall;
+  final bool hasChinese;
+  factory BackendScoreDetail.fromJson(Map<String, dynamic> body) =>
+      BackendScoreDetail(
+        turnIndex: (body['turn_index'] as num?)?.toInt() ?? 0,
+        feedback: body['feedback'] as String? ?? '',
+        correction: body['correction'] as String? ?? '',
+        overall: (body['overall'] as num?)?.toInt() ?? 0,
+        hasChinese: body['has_chinese'] as bool? ?? false,
+      );
 }
 
 class BackendRealtimeTransport

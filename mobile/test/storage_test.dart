@@ -74,6 +74,38 @@ void main() {
     },
   );
 
+  test(
+    'material selection and repeat origin survive restart and cascade delete',
+    () async {
+      final source = await book.start(
+        lesson,
+        PracticeMode.realtime,
+        material: const MaterialContext(
+          filename: 'resume.txt',
+          excerpt: 'Selected marker only',
+          preview: 'Selected marker only',
+          pageCount: 1,
+          extractionMethod: 'selected-text',
+        ),
+      );
+      final repeat = await book.startRepeat(
+        source: source,
+        turnIndex: 1,
+        target: 'past tense',
+        correction: 'I went to the park.',
+      );
+      await restart();
+      final restoredSource = book.find(source.id)!;
+      final restoredRepeat = book.find(repeat.id)!;
+      expect(restoredSource.material?.excerpt, 'Selected marker only');
+      expect(restoredRepeat.repeatOrigin?.sourceSessionId, source.id);
+      await book.remove(source.id);
+      await restart();
+      expect(book.find(source.id), isNull);
+      expect(book.find(repeat.id), isNull);
+    },
+  );
+
   test('atomic progress rejects duplicate and concurrent answers', () async {
     final s = await book.start(lesson, PracticeMode.guided);
     final contenders = [s.advance(typed), s.advance(blank)];

@@ -210,6 +210,14 @@ class SessionStore:
                 record.scoring = scoring
                 self._write(record)
 
+    def replace_scoring(self, session_id: str, scoring: dict) -> None:
+        with self._lock:
+            record = self.get(session_id)
+            if record is None:
+                raise SessionNotFound(session_id)
+            record.scoring = scoring
+            self._write(record)
+
     def delete(self, session_id: str) -> bool:
         with self._lock:
             try:

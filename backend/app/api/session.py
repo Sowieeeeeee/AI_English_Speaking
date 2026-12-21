@@ -35,6 +35,8 @@ class StartRequestPayload:
     custom_ai_role: str = ""
     custom_user_role: str = ""
     audio_format: str = "mp3"
+    context_text: str = ""
+    context_filename: str = ""
 
 
 def _validate_audio_format(value: str) -> str:
@@ -104,6 +106,8 @@ async def _parse_start_request(request: Request) -> StartRequestPayload:
             custom_ai_role=payload.custom_ai_role or "",
             custom_user_role=payload.custom_user_role or "",
             audio_format=_validate_audio_format(payload.audio_format),
+            context_text=payload.context_text or "",
+            context_filename=payload.context_filename or "",
         )
 
     if "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type:
@@ -123,6 +127,8 @@ async def _parse_start_request(request: Request) -> StartRequestPayload:
             custom_ai_role=str(form.get("custom_ai_role") or "").strip(),
             custom_user_role=str(form.get("custom_user_role") or "").strip(),
             audio_format=_validate_audio_format(str(form.get("audio_format") or "mp3")),
+            context_text=str(form.get("context_text") or "").strip(),
+            context_filename=str(form.get("context_filename") or "").strip(),
         )
 
     raise HTTPException(
@@ -146,6 +152,12 @@ async def start_session(request: Request) -> SessionStartResponse:
         context_material = await context_extractor.extract_context_material(
             scenario.id,
             payload.context_file,
+        )
+    elif payload.context_text.strip():
+        context_material = context_extractor.build_context_material_from_text(
+            scenario.id,
+            payload.context_text,
+            filename=payload.context_filename or "selected-material.txt",
         )
 
     scene_context: dict | None = None
@@ -316,6 +328,20 @@ async def end_session(body: SessionEndRequest) -> dict:
         "status": "ended",
         "scored": scoring_result is not None,
     }
+
+
+@router.post("/{session_id}/rescore")
+async def rescore_session(session_id: str) -> dict:
+    record = session_store.get(session_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if record.ended_at is None:
+        raise HTTPException(status_code=409, detail="Session must be ended before scoring")
+    scoring_result = await scoring.score_session(record.transcript(), record.scenario_id)
+    await run_in_threadpool(session_store.replace_scoring, session_id, scoring_result)
+    from backend.app.api.summary import get_session_summary
+
+    return get_session_summary(session_id).model_dump()
 
 
 @router.post("/{session_id}/autosave")

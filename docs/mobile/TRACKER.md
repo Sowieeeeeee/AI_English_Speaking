@@ -29,9 +29,9 @@
 
 ### C　教学功能
 
-- [ ] [C11　资料驱动追问](PLAN.md#c11)　·　未开始　·　依赖 C10　·　G2
-- [ ] [C12　有证据的复盘](PLAN.md#c12)　·　未开始　·　依赖 C11　·　G2
-- [ ] [C13　薄弱项与下次重练](PLAN.md#c13)　·　未开始　·　依赖 C12　·　G2
+- [x] [C11　资料驱动追问](PLAN.md#c11)　·　代码和自动检查完成，待真机材料验收　·　[证据](evidence/C11-material-grounding.md)　·　依赖 C10　·　G2
+- [x] [C12　有证据的复盘](PLAN.md#c12)　·　代码和失败边界完成，待真实模型/真机验收　·　[证据](evidence/C12-review.md)　·　依赖 C11　·　G2
+- [x] [C13　薄弱项与下次重练](PLAN.md#c13)　·　代码和删除联动完成，待教学质量/真机验收　·　[证据](evidence/C13-repeat-practice.md)　·　依赖 C12　·　G2
 
 ### D　真机和交付
 

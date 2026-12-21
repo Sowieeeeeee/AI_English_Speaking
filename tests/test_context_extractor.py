@@ -128,3 +128,29 @@ def test_build_messages_includes_structured_outline():
     assert "Material outline:" in content
     assert "Introduction to SINR" in content
     assert "On page N, under [Section Title]" in content
+
+
+def test_selected_text_builder_keeps_only_confirmed_excerpt():
+    selected = "PAGE 1\nPython developer at Acme Corp"
+    result = context_extractor.build_context_material_from_text(
+        "interview",
+        selected,
+        filename="resume.txt",
+    )
+    assert result["filename"] == "resume.txt"
+    assert "Acme Corp" in result["excerpt"]
+    assert "UNSELECTED_MARKER" not in result["excerpt"]
+    assert result["extraction_method"] == "selected-text"
+
+
+def test_context_preview_does_not_create_session(client):
+    response = client.post(
+        "/api/context/preview",
+        data={"scenario_id": "interview"},
+        files={"context_file": ("resume.txt", b"Python developer at Acme Corp", "text/plain")},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["filename"] == "resume.txt"
+    assert "Acme Corp" in body["excerpt"]
+    assert client.get("/api/sessions").status_code == 200

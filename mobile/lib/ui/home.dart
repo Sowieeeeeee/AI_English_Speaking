@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 
 import '../practice/book.dart';
 import '../practice/lesson.dart';
@@ -42,11 +45,16 @@ class _HomeState extends State<Home> {
   final role = TextEditingController();
   final opening = TextEditingController();
   final apiKey = TextEditingController();
+  final materialSelection = TextEditingController();
   CredentialProvider provider = CredentialProvider.qwen;
   bool rememberKey = false;
   bool credentialBusy = false;
   bool credentialSaved = false;
   String? credentialMessage;
+  String materialFilename = '';
+  BackendMaterialPreview? materialPreview;
+  bool materialBusy = false;
+  String? materialMessage;
 
   @override
   void initState() {
@@ -66,7 +74,158 @@ class _HomeState extends State<Home> {
     opening.dispose();
     apiKey.removeListener(_credentialInputChanged);
     apiKey.dispose();
+    materialSelection.dispose();
     super.dispose();
+  }
+
+  String _scenarioId() => switch (scene) {
+    Scene.dining => 'ordering',
+    _ => scene.name,
+  };
+
+  Future<void> chooseMaterial() async {
+    if (materialBusy || widget.backend == null) return;
+    setState(() {
+      materialBusy = true;
+      materialMessage = null;
+    });
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['txt', 'md', 'pdf'],
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      final bytes =
+          file.bytes ??
+          (file.path == null ? null : await File(file.path!).readAsBytes());
+      if (bytes == null || bytes.isEmpty) {
+        throw const BackendGatewayException('无法读取资料文件');
+      }
+      if (bytes.length > 10 * 1024 * 1024) {
+        throw const BackendGatewayException('资料文件不能超过 10 MiB');
+      }
+      final filename = file.name.trim().isEmpty
+          ? 'selected-material'
+          : file.name;
+      final extension = filename.toLowerCase().split('.').last;
+      BackendMaterialPreview preview;
+      if (extension == 'txt' || extension == 'md') {
+        final text = utf8.decode(bytes, allowMalformed: true).trim();
+        if (text.isEmpty) throw const BackendGatewayException('资料没有可读文字');
+        preview = BackendMaterialPreview(
+          filename: filename,
+          excerpt: text.length > 8000 ? '${text.substring(0, 7997)}...' : text,
+          preview: text.length > 220 ? '${text.substring(0, 217)}...' : text,
+          extractionMethod: 'local-text',
+          contextLoaded: true,
+          pageCount: 1,
+        );
+      } else {
+        preview = await widget.backend!.previewMaterial(
+          scenarioId: _scenarioId(),
+          filename: filename,
+          bytes: bytes,
+        );
+      }
+      if (!mounted) return;
+      materialSelection.text = preview.excerpt;
+      setState(() {
+        materialFilename = filename;
+        materialPreview = preview;
+        materialMessage = '已生成预览。请删除不希望发送的段落，再开始练习。';
+      });
+    } on BackendGatewayException catch (error) {
+      if (mounted) setState(() => materialMessage = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => materialMessage = '资料读取失败，请换一个 TXT、MD 或 PDF 文件。');
+      }
+    } finally {
+      if (mounted) setState(() => materialBusy = false);
+    }
+  }
+
+  void clearMaterial() {
+    materialSelection.clear();
+    setState(() {
+      materialFilename = '';
+      materialPreview = null;
+      materialMessage = null;
+    });
+  }
+
+  Widget materialPanel() {
+    if (widget.backend == null) return const SizedBox.shrink();
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '资料驱动追问',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          const Text('先预览，再确认要发送的选段。未保留的文字不会进入练习会话。'),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: materialBusy ? null : chooseMaterial,
+                icon: materialBusy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.attach_file),
+                label: Text(materialBusy ? '正在读取…' : '选择 TXT / MD / PDF'),
+              ),
+              if (materialPreview != null)
+                TextButton(
+                  onPressed: materialBusy ? null : clearMaterial,
+                  child: const Text('移除资料'),
+                ),
+            ],
+          ),
+          if (materialPreview != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              '$materialFilename · ${materialPreview!.extractionMethod} · ${materialPreview!.pageCount} 页',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (materialPreview!.outline.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                materialPreview!.outline,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            const SizedBox(height: 8),
+            TextField(
+              controller: materialSelection,
+              minLines: 4,
+              maxLines: 10,
+              maxLength: 8000,
+              decoration: const InputDecoration(
+                labelText: '确认发送的选段',
+                counterText: '',
+              ),
+            ),
+          ],
+          if (materialMessage != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              materialMessage!,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   Future<void> refreshCredential() async {
@@ -260,25 +419,45 @@ class _HomeState extends State<Home> {
       var openingReply = '';
       var openingAudioBase64 = '';
       String? remoteId;
+      MaterialContext? material;
       if (mode == PracticeMode.realtime) {
         final backend = widget.backend;
         if (backend == null || widget.voice == null) {
           throw const BackendGatewayException('请先配置后端地址并使用支持录音的平台');
         }
+        final selectedMaterial = materialSelection.text.trim();
         final remote = await backend.startSession(
-          scenarioId: switch (scene) {
-            Scene.dining => 'ordering',
-            _ => scene.name,
-          },
+          scenarioId: _scenarioId(),
           mode: 'realtime',
           customSceneDescription: scene == Scene.custom ? opening.text : '',
           customAiRole: scene == Scene.custom ? role.text : '',
+          contextText: selectedMaterial,
+          contextFilename: materialFilename,
         );
         remoteId = remote.id;
         openingReply = remote.openingReply;
         openingAudioBase64 = remote.openingAudioBase64;
+        final remoteMaterial = remote.material;
+        if (selectedMaterial.isNotEmpty) {
+          material = MaterialContext(
+            filename: remoteMaterial?.filename.isNotEmpty == true
+                ? remoteMaterial!.filename
+                : materialFilename,
+            excerpt: selectedMaterial,
+            preview: remoteMaterial?.preview ?? '',
+            outline: remoteMaterial?.outline ?? '',
+            pageCount: remoteMaterial?.pageCount ?? 1,
+            extractionMethod:
+                remoteMaterial?.extractionMethod ?? 'selected-text',
+          );
+        }
       }
-      final session = await widget.book.start(lesson, mode, id: remoteId);
+      final session = await widget.book.start(
+        lesson,
+        mode,
+        id: remoteId,
+        material: material,
+      );
       if (mounted) {
         await open(
           session,
@@ -472,6 +651,10 @@ class _HomeState extends State<Home> {
                   ),
                 ),
               const SizedBox(height: 10),
+              if (widget.backend != null) ...[
+                materialPanel(),
+                const SizedBox(height: 10),
+              ],
               const Text(
                 '练习方式',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),

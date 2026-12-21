@@ -96,17 +96,17 @@
 
 **环境要求：** Python 3.11+
 
-复制 [`.env.example`](.env.example) 为 `.env`，填入**你自己的**百炼 API Key（`.env` 勿提交 Git）：
+在项目根目录新建 `.env`，按下面的模板填入**你自己的**百炼 API Key（`.env` 勿提交 Git）：
 
 ```powershell
-copy .env.example .env
+New-Item .env -ItemType File
 ```
 
 ```bash
-cp .env.example .env
+touch .env
 ```
 
-`.env.example` 与 `.env` 字段保持一致，仅 `*_API_KEY` 留空并带注释。当前模板如下：
+当前模板如下：
 
 ```env
 # 通义千问语音识别（百炼 DashScope）
@@ -130,7 +130,7 @@ TTS_BASE_URL=
 
 #### 方式 A：本地体验（无需 API Key）
 
-复制后把 `.env` 里的 `MOCK_MODE` 改为 `true`，不填任何 Key；ASR / LLM / TTS 均走 MOCK，可直接进入第 2 步启动。
+把 `.env` 里的 `MOCK_MODE` 改为 `true`，不填任何 Key；ASR / LLM / TTS 均走 MOCK，可直接进入第 2 步启动。
 
 #### 方式 B：百炼云端（推荐，完整体验）
 

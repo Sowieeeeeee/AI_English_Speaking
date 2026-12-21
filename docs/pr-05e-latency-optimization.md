@@ -42,7 +42,7 @@
 | 多轮 `reply_in_scenario` | `LLM_MODEL`（常为 qwen-plus） | **`LLM_DIALOGUE_MODEL`**，默认 `qwen-turbo` |
 | 开场 `custom_scene` / `scene_opening` / `context_scene` | 同上 | **`LLM_SCENE_MODEL`**，默认 `qwen-plus`（质量优先） |
 
-`.env.example` 新增可选字段；未配置时对话走 turbo、场景走 plus（或均回退 `LLM_MODEL`）。
+`.env` 新增可选字段；未配置时对话走 turbo、场景走 plus（或均回退 `LLM_MODEL`）。
 
 ### 2. 材料 excerpt 按轮瘦身（P0）
 

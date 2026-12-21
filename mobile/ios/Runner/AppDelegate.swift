@@ -2,7 +2,6 @@ import AVFoundation
 import Flutter
 import Security
 import UIKit
-import UniformTypeIdentifiers
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, AVAudioPlayerDelegate {
@@ -284,8 +283,8 @@ import UniformTypeIdentifiers
       return
     }
     let picker = UIDocumentPickerViewController(
-      forOpeningContentTypes: [.plainText, .pdf],
-      asCopy: true
+      documentTypes: ["public.plain-text", "public.text", "com.adobe.pdf"],
+      in: .import
     )
     let delegate = MaterialPickerDelegate { value in result(value) }
     materialPickerDelegate = delegate

@@ -37,6 +37,7 @@
 - Flutter 全量测试：48 passed
 - Flutter 静态分析：通过
 - Android debug APK：已构建，SHA-256 `C8F994E6CDFA0EE1DF1C67ABF3D75E1A218B6BFA462ABFD0B23EFB2F4BF88C96`
+- MOCK 本地端到端冒烟：资料预览、确认选段、会话结束、复盘重试和删除均返回成功，最终会话快照不含未选标记
 - Android 真机：未连接，C14 未通过
 - iOS Xcode/签名/iPhone：当前 Windows 环境不可用，C15 未通过
 - 发布建议：暂缓外发和上架，等待 C14/C15 独立证据后复核

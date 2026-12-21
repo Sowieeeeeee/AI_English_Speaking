@@ -7,6 +7,7 @@
 - Flutter 在 iOS 启用与 Android 相同的 `DeviceVoiceInput` 和 `DeviceCredentialStore` 入口。
 - `Info.plist` 增加麦克风用途说明。
 - `AppDelegate.swift` 增加 AVAudioSession、AVAudioEngine、16 kHz 单声道 PCM16 录音帧、WAV 包装播放、播放完成事件和 Keychain 凭证存储。
+- 文件选择使用 iOS 13 兼容的 `UIDocumentPickerViewController(documentTypes:in:)`，与工程部署目标一致。
 - 录音、播放、切后台和安全存储均使用与 Dart 端现有 channel 名称兼容的协议。
 - `scripts/mobile-c15-ios.ps1` 可在 Windows 上做源文件就绪检查，在 macOS 上可继续接入 `xcodebuild`。
 

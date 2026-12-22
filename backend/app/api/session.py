@@ -1,6 +1,6 @@
 import base64
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile
 from starlette.concurrency import run_in_threadpool
@@ -8,6 +8,7 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from backend.app.core.scenario_catalog import get_scenario
 from backend.app.core.scenario_variants import pick_variant
+from backend.app.core.learner_focus import normalize_learner_focus
 from backend.app.core.session_store import VALID_MODES, SessionNotFound, session_store
 from backend.app.config import get_settings, resolved_realtime_model, resolved_realtime_provider
 from backend.app.models.schemas import (
@@ -40,6 +41,7 @@ class StartRequestPayload:
     context_filename: str = ""
     realtime_provider: str = ""
     realtime_model: str = ""
+    learner_focus: list[dict] = field(default_factory=list)
 
 
 def _validate_audio_format(value: str) -> str:
@@ -113,6 +115,9 @@ async def _parse_start_request(request: Request) -> StartRequestPayload:
             context_filename=payload.context_filename or "",
             realtime_provider=payload.realtime_provider or "",
             realtime_model=payload.realtime_model or "",
+            learner_focus=normalize_learner_focus(
+                [item.model_dump() for item in payload.learner_focus]
+            ),
         )
 
     if "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type:
@@ -269,6 +274,7 @@ async def start_session(request: Request) -> SessionStartResponse:
         context_material=context_material,
         realtime_provider=realtime_provider,
         realtime_model=realtime_model,
+        learner_focus=payload.learner_focus,
     )
 
     return SessionStartResponse(

@@ -31,6 +31,7 @@ class SessionRecord:
     context_material: dict | None = None
     realtime_provider: str = ""
     realtime_model: str = ""
+    learner_focus: list[dict] = field(default_factory=list)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     ended_at: datetime | None = None
     messages: list[dict] = field(default_factory=list)
@@ -102,6 +103,7 @@ class SessionStore:
             "context_material": record.context_material,
             "realtime_provider": record.realtime_provider,
             "realtime_model": record.realtime_model,
+            "learner_focus": record.learner_focus,
             "messages": record.messages,
             "scoring": record.scoring,
         }
@@ -130,6 +132,7 @@ class SessionStore:
         context_material: dict | None = None,
         realtime_provider: str = "",
         realtime_model: str = "",
+        learner_focus: list[dict] | None = None,
     ) -> SessionRecord:
         record = SessionRecord(
             session_id=str(uuid.uuid4()),
@@ -139,6 +142,7 @@ class SessionStore:
             context_material=context_material,
             realtime_provider=realtime_provider,
             realtime_model=realtime_model,
+            learner_focus=list(learner_focus or []),
             messages=[
                 _message(
                     "assistant", opening_reply, scenario_id=scenario_id,
@@ -177,6 +181,11 @@ class SessionStore:
                     data.get("realtime_model", "")
                     if isinstance(data.get("realtime_model", ""), str)
                     else ""
+                ),
+                learner_focus=(
+                    [item for item in data["learner_focus"] if isinstance(item, dict)]
+                    if isinstance(data.get("learner_focus"), list)
+                    else []
                 ),
                 messages=[item for item in messages if isinstance(item, dict)]
                 if isinstance(messages, list) else [],

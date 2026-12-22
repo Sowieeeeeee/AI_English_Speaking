@@ -27,6 +27,12 @@ class Scenario(BaseModel):
 PracticeMode = Literal["turn", "realtime"]
 
 
+class LearnerFocusItem(BaseModel):
+    knowledge_point: str = ""
+    wrong_span: str = ""
+    suggested_span: str = ""
+
+
 class SessionStartRequest(BaseModel):
     scenario_id: str = Field(..., examples=["interview"])
     mode: PracticeMode = Field(
@@ -55,6 +61,10 @@ class SessionStartRequest(BaseModel):
     realtime_model: str = Field(
         default="",
         description="Optional realtime model override. Empty uses the provider default.",
+    )
+    learner_focus: list[LearnerFocusItem] = Field(
+        default_factory=list,
+        description="Learner-confirmed past mistakes to practise. Sanitized server-side.",
     )
 
 

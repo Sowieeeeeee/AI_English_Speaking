@@ -59,6 +59,7 @@
 - **C17g · 手机网关接收建议并发送 focus**　网关解析 summary 的知识点建议，能通过服务端 transcript 找到对应用户原句，并在会话开始时只发送非空 learner focus，不携带 API Key。Flutter 网关回归 12 项通过。[C17 设计记录](evidence/C17-learner-memory-design.md)
 - **C17h · 复盘确认学习者建议**　复盘页只展示通过字面闸门的建议，学员点击“记住这个点”后写入本机证据表，可选择同时加入现有重练流程。静态分析和 Flutter 全量测试通过。[C17 设计记录](evidence/C17-learner-memory-design.md)
 - **C17i · 学习档案与会话注入接线**　手机新增学习档案页，支持撤回证据、标记已掌握和重新关注。创建联网会话前读取画像并发送最多 3 条未掌握 focus。静态分析和 Flutter 全量测试通过。[C17 设计记录](evidence/C17-learner-memory-design.md)
+- **C17j · 跨会话学习者记忆全量回归**　Python 全量回归 325 项，Flutter 全量测试 59 项，`flutter analyze --no-pub` 无问题，Node 实时回归 4 项通过。C17 代码链路已完成，Android/iOS 真机行为仍需独立验收。[C17 设计记录](evidence/C17-learner-memory-design.md)
 - **C14a · HTTP debug 真机回归与模型下拉修复**　在 Android 真机上启动应用并安装 HTTP debug APK，发现模型选择下拉框长文本溢出，改为展开布局和单行省略。修复后 Flutter 50 项测试、静态分析和离线 APK 构建通过，修复包 SHA-256 为 `221E8E7DABCB094C293D03EA702F3E88F51B28ED55377CA2F853A51287CCCEC2`。设备再次断开，声学和系统中断用例仍未完成。[真机记录](evidence/C14-20261222-android-http-debug.md)
 
 ## 2026-12-14

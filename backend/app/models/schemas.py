@@ -139,6 +139,10 @@ class ScoreDetail(BaseModel):
     feedback: str = ""
     correction: str = ""
     has_chinese: bool = False
+    knowledge_point: str = ""
+    knowledge_point_label: str = ""
+    wrong_span: str = ""
+    suggested_span: str = ""
 
 
 class TurnScore(BaseModel):

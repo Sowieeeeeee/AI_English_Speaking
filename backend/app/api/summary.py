@@ -58,6 +58,10 @@ def get_session_summary(session_id: str) -> SessionSummaryResponse:
                         feedback=t.get("feedback", ""),
                         correction=t.get("correction", ""),
                         has_chinese=t.get("has_chinese", False),
+                        knowledge_point=t.get("knowledge_point", ""),
+                        knowledge_point_label=t.get("knowledge_point_label", ""),
+                        wrong_span=t.get("wrong_span", ""),
+                        suggested_span=t.get("suggested_span", ""),
                     )
                     for i, t in enumerate(record.scoring.get("turns", []))
                 ],

@@ -1,6 +1,6 @@
 # 跨会话学习者长期记忆与画像 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]` and `- [x]` syntax for tracking.
 
 **Goal:** 让学员确认过的错误点跨会话留存，并在下次练习时注入对话提示词、在档案页可见。
 
@@ -40,7 +40,7 @@
 - Consumes: 无
 - Produces: `KNOWLEDGE_POINTS: dict[str, str]`（id → 中文标签）、`normalize_knowledge_point(value: object) -> str`、`knowledge_point_label(point: str) -> str`。后续任务 2、4、5 依赖这三个名字。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```python
 from backend.app.core.knowledge_points import (
@@ -75,12 +75,12 @@ def test_known_id_is_normalized_and_labelled():
     assert knowledge_point_label("nope") == "其他"
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `./.venv/Scripts/python.exe -m pytest tests/test_knowledge_points.py -q`
 Expected: FAIL（`ModuleNotFoundError: backend.app.core.knowledge_points`）
 
-- [ ] **Step 3: 写最小实现**
+- [x] **Step 3: 写最小实现**
 
 ```python
 """Fixed learner knowledge points. The table is the single source of truth."""
@@ -112,12 +112,12 @@ def knowledge_point_label(point: str) -> str:
     return KNOWLEDGE_POINTS.get(point, KNOWLEDGE_POINTS[FALLBACK_POINT])
 ```
 
-- [ ] **Step 4: 运行测试确认通过**
+- [x] **Step 4: 运行测试确认通过**
 
 Run: `./.venv/Scripts/python.exe -m pytest tests/test_knowledge_points.py -q`
 Expected: PASS（3 passed）
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add backend/app/core/knowledge_points.py tests/test_knowledge_points.py
@@ -137,7 +137,7 @@ git commit -m "feat: add fixed learner knowledge point table"
 - Consumes: `normalize_knowledge_point`、`knowledge_point_label`（Task 1）
 - Produces: 评分结果里每条 `turns[i]` 可选带四个键 `knowledge_point`、`knowledge_point_label`、`wrong_span`、`suggested_span`（未通过闸门时这四个键**不存在**）。Task 3 透传它们。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```python
 import asyncio
@@ -296,12 +296,12 @@ def test_mock_scoring_never_produces_suggestions():
             assert field not in turn
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `./.venv/Scripts/python.exe -m pytest tests/test_scoring_suggestions.py -q`
 Expected: FAIL（`test_verified_suggestion_is_kept_with_its_label` 缺 `knowledge_point` 键；`test_extra_items_without_a_learner_turn_are_dropped` 得到 3 条）
 
-- [ ] **Step 3: 扩写评分提示词**
+- [x] **Step 3: 扩写评分提示词**
 
 在 `backend/app/prompts/scoring.txt` 的每条 turn 字段列表里追加（保持原有字段不变）：
 
@@ -319,7 +319,7 @@ Expected: FAIL（`test_verified_suggestion_is_kept_with_its_label` 缺 `knowledg
 - Never quote a span from an assistant turn.
 ```
 
-- [ ] **Step 4: 加闸门与字段清理**
+- [x] **Step 4: 加闸门与字段清理**
 
 在 `backend/app/services/scoring.py` 顶部 import 区加：
 
@@ -402,12 +402,12 @@ def _verified_suggestion(item: dict, text_by_index: dict[int, str]) -> dict | No
 
 不要改 `max_tokens`（`350 * max(len(user_turns), 1)`）；输出被截断时建议退化为"没有"，不会退化为"错的"。
 
-- [ ] **Step 5: 运行新测试与既有评分测试**
+- [x] **Step 5: 运行新测试与既有评分测试**
 
 Run: `./.venv/Scripts/python.exe -m pytest tests/test_scoring_suggestions.py tests/test_scoring.py -q`
 Expected: PASS（新增 7 条 + 既有全部通过）
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add backend/app/prompts/scoring.txt backend/app/services/scoring.py tests/test_scoring_suggestions.py
@@ -427,7 +427,7 @@ git commit -m "feat: emit quote-verified learner suggestions from scoring"
 - Consumes: Task 2 产出的四个建议键
 - Produces: `GET /api/session/{id}/summary` 的 `scoring.turns[i]` 带 `knowledge_point`、`knowledge_point_label`、`wrong_span`、`suggested_span`（缺省 `""`）。Task 7 的手机网关解析它们。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```python
 from backend.app.core.session_store import session_store
@@ -500,12 +500,12 @@ def test_summary_defaults_suggestion_fields_to_empty(client):
     assert score["suggested_span"] == ""
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `./.venv/Scripts/python.exe -m pytest tests/test_summary_suggestions.py -q`
 Expected: FAIL（`KeyError: 'knowledge_point'`）
 
-- [ ] **Step 3: 扩 `ScoreDetail`**
+- [x] **Step 3: 扩 `ScoreDetail`**
 
 在 `backend/app/models/schemas.py` 的 `ScoreDetail` 里，`has_chinese` 之后追加：
 
@@ -516,7 +516,7 @@ Expected: FAIL（`KeyError: 'knowledge_point'`）
     suggested_span: str = ""
 ```
 
-- [ ] **Step 4: 透传**
+- [x] **Step 4: 透传**
 
 在 `backend/app/api/summary.py` 的 `ScoreDetail(...)` 构造里，`has_chinese=t.get("has_chinese", False),` 之后追加：
 
@@ -527,12 +527,12 @@ Expected: FAIL（`KeyError: 'knowledge_point'`）
                         suggested_span=t.get("suggested_span", ""),
 ```
 
-- [ ] **Step 5: 运行测试确认通过**
+- [x] **Step 5: 运行测试确认通过**
 
 Run: `./.venv/Scripts/python.exe -m pytest tests/test_summary_suggestions.py tests/test_scoring.py -q`
 Expected: PASS
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add backend/app/models/schemas.py backend/app/api/summary.py tests/test_summary_suggestions.py
@@ -554,7 +554,7 @@ git commit -m "feat: pass verified suggestion fields through the summary API"
 - Consumes: `normalize_knowledge_point`、`knowledge_point_label`（Task 1）
 - Produces: `normalize_learner_focus(items: object) -> list[dict]`；`SessionRecord.learner_focus: list[dict]`（每项含 `knowledge_point`、`knowledge_point_label`、`wrong_span`、`suggested_span`）。Task 5 读取它。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```python
 from backend.app.core.session_store import session_store
@@ -635,12 +635,12 @@ def test_start_without_focus_stores_an_empty_list(client):
     assert record.learner_focus == []
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `./.venv/Scripts/python.exe -m pytest tests/test_learner_focus.py -q`
 Expected: FAIL（`AttributeError: 'SessionRecord' object has no attribute 'learner_focus'`）
 
-- [ ] **Step 3: 写净化模块**
+- [x] **Step 3: 写净化模块**
 
 `backend/app/core/learner_focus.py`：
 
@@ -690,7 +690,7 @@ def normalize_learner_focus(items: object) -> list[dict]:
     return focus
 ```
 
-- [ ] **Step 4: 加请求模型**
+- [x] **Step 4: 加请求模型**
 
 在 `backend/app/models/schemas.py` 的 `SessionStartRequest` 之前加：
 
@@ -710,7 +710,7 @@ class LearnerFocusItem(BaseModel):
     )
 ```
 
-- [ ] **Step 5: 会话创建时带上 focus**
+- [x] **Step 5: 会话创建时带上 focus**
 
 `backend/app/api/session.py`：
 
@@ -733,7 +733,7 @@ class LearnerFocusItem(BaseModel):
 
 multipart/form-data 分支**不**支持 `learner_focus`（保持为空列表）。
 
-- [ ] **Step 6: 会话记录持久化 focus**
+- [x] **Step 6: 会话记录持久化 focus**
 
 `backend/app/core/session_store.py`：
 
@@ -756,12 +756,12 @@ multipart/form-data 分支**不**支持 `learner_focus`（保持为空列表）�
 
 4. `create` 签名加 `learner_focus: list[dict] | None = None,`，并在构造 `SessionRecord` 时传 `learner_focus=list(learner_focus or [])`
 
-- [ ] **Step 7: 运行测试确认通过**
+- [x] **Step 7: 运行测试确认通过**
 
 Run: `./.venv/Scripts/python.exe -m pytest tests/test_learner_focus.py tests/test_session.py tests/test_session_persistence.py -q`
 Expected: PASS
 
-- [ ] **Step 8: 提交**
+- [x] **Step 8: 提交**
 
 ```bash
 git add backend/app/core/learner_focus.py backend/app/models/schemas.py backend/app/api/session.py backend/app/core/session_store.py tests/test_learner_focus.py
@@ -783,7 +783,7 @@ git commit -m "feat: accept and sanitize learner focus at session start"
 - Consumes: `SessionRecord.learner_focus`（Task 4）
 - Produces: `llm._build_messages(..., learner_focus=None)`、`llm.reply_in_scenario(..., learner_focus=None)`、`llm.realtime_instructions(scenario_id, scene_context, context_material, learner_focus=None)`、`DialogueModels.reply(..., learner_focus=None)`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```python
 import asyncio
@@ -876,12 +876,12 @@ def test_turn_service_forwards_stored_focus():
     assert models.seen_focus == FOCUS
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `./.venv/Scripts/python.exe -m pytest tests/test_learner_focus_prompt.py -q`
 Expected: FAIL（`_build_messages() got an unexpected keyword argument 'learner_focus'`）
 
-- [ ] **Step 3: 在 llm.py 里加注入块并贯通参数**
+- [x] **Step 3: 在 llm.py 里加注入块并贯通参数**
 
 在 `_context_material_block` 之后加：
 
@@ -930,7 +930,7 @@ def realtime_instructions(
 
 `reply_in_scenario` 签名加 `learner_focus: list[dict] | None = None,`，并在 `_build_messages(...)` 调用里传 `learner_focus=learner_focus,`。
 
-- [ ] **Step 4: 贯通调用方**
+- [x] **Step 4: 贯通调用方**
 
 `backend/app/services/dialogue_models.py`：Protocol 与 `ConfiguredDialogueModels.reply` 的签名都加 `learner_focus: list[dict] | None = None,`，并在 `llm.reply_in_scenario(...)` 调用里传 `learner_focus=learner_focus`。
 
@@ -953,12 +953,12 @@ def realtime_instructions(
 
 现存的假模型实现都用 `**kwargs` 接收上下文（`tests/test_dialogue.py`、`tests/test_realtime_observation.py`、`experiments/realtime/pilot_a.py`），新增关键字参数不会打断它们，不需要额外改动。
 
-- [ ] **Step 5: 运行测试确认通过**
+- [x] **Step 5: 运行测试确认通过**
 
 Run: `./.venv/Scripts/python.exe -m pytest tests/test_learner_focus_prompt.py tests/test_llm.py tests/test_dialogue.py tests/test_realtime.py -q`
 Expected: PASS
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add backend/app/services/llm.py backend/app/services/dialogue_models.py backend/app/services/dialogue_turn.py backend/app/services/realtime_qwen.py tests/test_learner_focus_prompt.py
@@ -983,7 +983,7 @@ git commit -m "feat: inject sanitized learner focus into dialogue prompts"
   - `buildLearnerProfile(List<LearnerEvidence> evidence, Set<String> resolvedPoints) -> LearnerProfile`
   - `PracticeDatabase.rememberEvidence(LearnerEvidence)`、`retractEvidence(String id) -> Future<bool>`、`loadEvidence({String? sessionId})`、`setPointResolved(String point, {required bool resolved})`、`loadResolvedPoints() -> Future<Set<String>>`、`loadLearnerProfile() -> Future<LearnerProfile>`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 import 'dart:convert';
@@ -1189,12 +1189,12 @@ void main() {
 }
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `cd mobile && flutter test test/learner_memory_test.dart`
 Expected: FAIL（`learner_memory.dart` 不存在 / `rememberEvidence` 未定义）
 
-- [ ] **Step 3: 写模型与画像聚合**
+- [x] **Step 3: 写模型与画像聚合**
 
 `mobile/lib/data/learner_memory.dart`：
 
@@ -1351,7 +1351,7 @@ LearnerProfile buildLearnerProfile(
 }
 ```
 
-- [ ] **Step 4: 迁移到 v7 并加读写方法**
+- [x] **Step 4: 迁移到 v7 并加读写方法**
 
 `mobile/lib/data/practice_database.dart`：
 
@@ -1480,12 +1480,12 @@ LearnerProfile buildLearnerProfile(
       buildLearnerProfile(await loadEvidence(), await loadResolvedPoints());
 ```
 
-- [ ] **Step 5: 运行测试确认通过**
+- [x] **Step 5: 运行测试确认通过**
 
 Run: `cd mobile && flutter test test/learner_memory_test.dart test/storage_test.dart`
 Expected: PASS（5 + 既有全部通过）
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add mobile/lib/data/learner_memory.dart mobile/lib/data/practice_database.dart mobile/test/learner_memory_test.dart
@@ -1504,7 +1504,7 @@ git commit -m "feat: store learner evidence and profile in SQLite v7"
 - Consumes: `LearnerFocus`（Task 6）
 - Produces: `BackendScoreDetail.hasSuggestion` / `knowledgePoint` / `knowledgePointLabel` / `wrongSpan` / `suggestedSpan`；`BackendSessionSummary.learnerTextAt(int turnIndex) -> String?`；`startSession({..., List<LearnerFocus> learnerFocus = const []})`
 
-- [ ] **Step 1: 追加失败测试**
+- [x] **Step 1: 追加失败测试**
 
 在 `mobile/test/backend_gateway_test.dart` 的 `main()` 末尾（最后一个 `test(...)` 之后）追加，并把顶部 import 补上 `import 'package:speaking_coach/data/learner_memory.dart';`：
 
@@ -1597,12 +1597,12 @@ git commit -m "feat: store learner evidence and profile in SQLite v7"
   });
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `cd mobile && flutter test test/backend_gateway_test.dart`
 Expected: FAIL（`hasSuggestion` / `learnerTextAt` / `learnerFocus` 未定义）
 
-- [ ] **Step 3: 网关解析与发送**
+- [x] **Step 3: 网关解析与发送**
 
 `mobile/lib/realtime/backend_gateway.dart`：
 
@@ -1671,12 +1671,12 @@ class BackendScoreDetail {
   }
 ```
 
-- [ ] **Step 4: 运行测试确认通过**
+- [x] **Step 4: 运行测试确认通过**
 
 Run: `cd mobile && flutter test test/backend_gateway_test.dart`
 Expected: PASS（既有 8 条 + 新增 3 条）
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add mobile/lib/realtime/backend_gateway.dart mobile/test/backend_gateway_test.dart
@@ -1694,7 +1694,7 @@ git commit -m "feat: parse verified suggestions and send learner focus"
 - Consumes: `BackendScoreDetail.hasSuggestion`、`BackendSessionSummary.learnerTextAt`（Task 7）；`PracticeDatabase.rememberEvidence` / `loadEvidence`（Task 6）
 - Produces: 学员点击后写入 `learner_evidence`；勾选"顺便加入重练"时同时走现有 `createRepeat`
 
-- [ ] **Step 1: 加状态与写入方法**
+- [x] **Step 1: 加状态与写入方法**
 
 `mobile/lib/ui/practice_page.dart`：
 
@@ -1766,7 +1766,7 @@ git commit -m "feat: parse verified suggestions and send learner focus"
   }
 ```
 
-- [ ] **Step 2: 复盘卡片加确认控件**
+- [x] **Step 2: 复盘卡片加确认控件**
 
 在 `reviewSummary()` 的每条 score 里，把现有 `Row(children: [加入重练, 忽略])` 之前插入：
 
@@ -1806,14 +1806,14 @@ git commit -m "feat: parse verified suggestions and send learner focus"
                 ],
 ```
 
-- [ ] **Step 3: 静态检查与回归**
+- [x] **Step 3: 静态检查与回归**
 
 Run: `cd mobile && flutter analyze && flutter test`
 Expected: `No issues found!`；全部测试通过。
 
 说明：当前环境无真机/模拟器，本任务**没有**设备验收；界面行为由上面的逻辑与单元测试间接保证。
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 git add mobile/lib/ui/practice_page.dart
@@ -1831,7 +1831,7 @@ git commit -m "feat: let learners confirm a suggestion into long-term memory"
 - Consumes: `PracticeDatabase.loadLearnerProfile` / `retractEvidence` / `setPointResolved`（Task 6）、`LearnerProfile.focus()`（Task 6）、`startSession(learnerFocus:)`（Task 7）
 - Produces: 新增"档案"页；`start()` 在创建联网会话时附带 focus
 
-- [ ] **Step 1: 加载画像**
+- [x] **Step 1: 加载画像**
 
 `mobile/lib/ui/home.dart`：
 
@@ -1887,7 +1887,7 @@ git commit -m "feat: let learners confirm a suggestion into long-term memory"
 
 5. `open()` 里 `await Navigator.of(context).push(...)` 之后追加 `await loadProfile();`
 
-- [ ] **Step 2: 档案页与导航**
+- [x] **Step 2: 档案页与导航**
 
 `build` 的 `body` switch 改为：
 
@@ -1967,7 +1967,7 @@ git commit -m "feat: let learners confirm a suggestion into long-term memory"
   );
 ```
 
-- [ ] **Step 3: 创建联网会话时带上 focus**
+- [x] **Step 3: 创建联网会话时带上 focus**
 
 在 `start()` 里，`final remote = await backend.startSession(` 之前加：
 
@@ -1979,14 +1979,14 @@ git commit -m "feat: let learners confirm a suggestion into long-term memory"
 
 并在该 `startSession(...)` 调用里追加 `learnerFocus: focus,`。
 
-- [ ] **Step 4: 静态检查与回归**
+- [x] **Step 4: 静态检查与回归**
 
 Run: `cd mobile && flutter analyze && flutter test`
 Expected: `No issues found!`；全部测试通过。
 
 说明：同样无真机验收。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add mobile/lib/ui/home.dart
@@ -2004,17 +2004,17 @@ git commit -m "feat: add learner profile tab and send focus on session start"
 - Consumes: Task 1-9 全部改动
 - Produces: 无新接口
 
-- [ ] **Step 1: 后端全量测试**
+- [x] **Step 1: 后端全量测试**
 
 Run: `./.venv/Scripts/python.exe -m pytest -q`
-Expected: 全部通过（基线为 302 passed；本计划新增 7 + 2 + 3 + 4 = 16 条左右）
+实际：325 passed，1 个既有 Starlette/httpx 弃用警告，2 个子测试通过。
 
-- [ ] **Step 2: 手机全量测试与静态检查**
+- [x] **Step 2: 手机全量测试与静态检查**
 
 Run: `cd mobile && flutter analyze && flutter test`
-Expected: `No issues found!`；全部通过（基线 48 passed，本计划新增 5 + 3 = 8 条）
+实际：`No issues found!`，Flutter 全量 59 项通过。
 
-- [ ] **Step 3: 记录变更**
+- [x] **Step 3: 记录变更**
 
 在 `docs/mobile/CHANGES.md` 顶部追加一节（日期用当天实际日期）：
 
@@ -2027,7 +2027,7 @@ Expected: `No issues found!`；全部通过（基线 48 passed，本计划新增
 - 未做设备验收（无真机/模拟器）。
 ```
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 git add docs/mobile/CHANGES.md
@@ -2042,3 +2042,10 @@ git commit -m "docs: record learner memory changes"
 - 占位符：无 TBD / TODO；每个代码步骤都给了完整代码。
 - 类型一致性：`normalize_knowledge_point` / `knowledge_point_label`（Task 1 → 2、4）、`SessionRecord.learner_focus`（Task 4 → 5）、`LearnerFocus` / `buildLearnerProfile`（Task 6 → 7、9）、`BackendScoreDetail.hasSuggestion` / `learnerTextAt`（Task 7 → 8）签名一致。
 - 已知偏差见规格第 9 节（取消 `suggestion_id`、画像在 Dart 侧分组）。
+
+## 完成记录
+
+- 2026-12-22：Task 1–10 已完成，相关代码和证据已提交到 `codex/mobile-speaking-coach`。
+- 后端回归：325 passed，1 个既有 Starlette/httpx 弃用警告，2 个子测试通过。
+- 手机回归：Flutter 59 项通过，`flutter analyze --no-pub` 无问题，Node 实时回归 4 项通过。
+- 未执行 Android/iOS 真机验收，未重新编译 APK，C14/C15 仍按设备和 HTTPS 条件单独验收。

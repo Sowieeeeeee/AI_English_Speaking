@@ -240,7 +240,10 @@ class PracticeDatabase {
       );
       ids.addAll(dependent.map((row) => row['id'] as String));
     }
-    if (ids.isEmpty) return;
+    if (ids.isEmpty) {
+      if (id == null) await tx.delete('learner_point_state');
+      return;
+    }
     final placeholders = List.filled(ids.length, '?').join(',');
     for (final table in [
       'turns',

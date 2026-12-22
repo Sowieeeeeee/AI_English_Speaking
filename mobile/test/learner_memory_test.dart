@@ -211,4 +211,13 @@ void main() {
     expect(book.sessions.single.id, 'prior');
     expect(await db.loadEvidence(), isEmpty);
   });
+
+  test('clearing an empty history also clears global point state', () async {
+    await db.setPointResolved('tense.simple_past', resolved: true);
+    expect(await db.loadResolvedPoints(), {'tense.simple_past'});
+
+    await db.delete(null);
+
+    expect(await db.loadResolvedPoints(), isEmpty);
+  });
 }

@@ -232,9 +232,20 @@ async def _llm_scoring(user_turns: list[dict], scenario_id: str) -> dict:
             continue
         if i >= len(user_turns):
             continue
-        item["turn_index"] = user_turns[i]["turn_index"]
+        positional_turn = user_turns[i]
+        raw_turn_index = item.get("turn_index")
+        if (
+            isinstance(raw_turn_index, bool)
+            or not isinstance(raw_turn_index, int)
+            or raw_turn_index not in text_by_index
+        ):
+            turn_index = positional_turn["turn_index"]
+        else:
+            turn_index = raw_turn_index
+        learner_text = text_by_index.get(turn_index, positional_turn["text"])
+        item["turn_index"] = turn_index
         item.setdefault("correction", "")
-        item["has_chinese"] = _has_chinese(user_turns[i]["text"])
+        item["has_chinese"] = _has_chinese(learner_text)
         if item["has_chinese"]:
             item["grammar"] = min(item.get("grammar", 3), 3)
             item["overall"] = min(item.get("overall", 3), 3)

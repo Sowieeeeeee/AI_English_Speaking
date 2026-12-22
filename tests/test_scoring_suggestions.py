@@ -146,6 +146,21 @@ def test_extra_items_without_a_learner_turn_are_dropped(monkeypatch):
     assert len(result["turns"]) == 2
 
 
+def test_reordered_scoring_items_keep_their_echoed_turn_and_suggestion(monkeypatch):
+    result = _run_llm_scoring(
+        monkeypatch,
+        [
+            _item(3, "I write a report", "I wrote a report", "tense.simple_past"),
+            _item(1, "I go to the office", "I went to the office", "tense.simple_past"),
+            {"summary_audio_text": "", "keywords": []},
+        ],
+    )
+
+    assert [turn["turn_index"] for turn in result["turns"]] == [3, 1]
+    assert result["turns"][0]["wrong_span"] == "I write a report"
+    assert result["turns"][1]["wrong_span"] == "I go to the office"
+
+
 def test_mock_scoring_never_produces_suggestions():
     user_turns = scoring._user_turns_from_transcript(TRANSCRIPT)
     result = scoring._mock_scoring(user_turns, "interview")

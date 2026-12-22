@@ -135,6 +135,10 @@ C17i · 2026-12-22 · G2-01 / G5-01　手机新增学习档案页，支持撤回
 
 C17j · 2026-12-22 · G2-01 / G5-01　C17 全量回归完成：Python 325 项、Flutter 59 项、`flutter analyze --no-pub` 和 Node 4 项通过。跨会话记忆代码链路完成，Android/iOS 真机验收仍独立待做。[C17 设计记录](evidence/C17-learner-memory-design.md)
 
+C18a · 2026-12-22 · G2-01 / G5-01　加固评分结果乱序绑定和清空空历史后的全局状态清理。评分定向测试 15 项、学习者记忆测试 6 项通过，未新增模型调用或接收方。[C18 加固记录](evidence/C18-learner-memory-hardening.md)
+
+C18b · 2026-12-22 · G2-01 / G5-01　C18 全量回归完成：Python 326 项、Flutter 60 项、`flutter analyze --no-pub` 和 Node 4 项通过。[C18 加固记录](evidence/C18-learner-memory-hardening.md)
+
 C14a · 2026-12-22 · G2-01 / G5-01　按 HTTP debug 地址重建并安装 Android 包。发现并修复模型选择下拉框长文本溢出，修复包 SHA-256 为 `221E8E7DABCB094C293D03EA702F3E88F51B28ED55377CA2F853A51287CCCEC2`。设备再次断开，麦克风、播放、耳机、蓝牙、系统中断和真实多轮练习仍未验收。[真机记录](evidence/C14-20261222-android-http-debug.md)
 
 看 C04 的对比和手机直连依据，确认选用模型、鉴权方式、Android 和 iOS 顺序、首版功能、验收指标、后续任务与自动提交范围。可明确批准只做模拟原型。引入自建凭证服务、代管 Key、默认留存原音、云同步或新接收方，必须重新评估并确认变更。

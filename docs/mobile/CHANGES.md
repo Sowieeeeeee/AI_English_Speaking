@@ -49,6 +49,7 @@
 - **C16 · 发布候选复核**　新增发布候选审计脚本和隐私、权限、安装恢复、版本兼容与已知阻塞材料。Android 候选版只等待 C14，iOS 因无 macOS/Xcode 无限期搁置。[复核记录](evidence/C16-release-candidate.md)
 - **C16a · 实时模型可切换与 HTTPS 构建入口**　FastAPI 网关新增 `pipeline` 与 Qwen Audio Realtime 供应商选择，支持 `qwen-audio-3.1-realtime-flash` 等白名单型号，手机端通过模型列表选择本次会话。Qwen 上游 24 kHz PCM16 在网关重采样为现有手机协议的 16 kHz PCM16，长期 Key 仍只留在后端。新增 HTTPS-only C14 构建脚本和配置级回归测试。Python 全量回归 306 项、Flutter 全量测试 50 项、`flutter analyze --no-pub` 通过。真实 Qwen WebSocket、真机声学和正式发布仍未验收。[模型决策](evidence/C16-realtime-model-selection.md)
 - **C16b · Qwen Audio Realtime 真实网关冒烟**　使用本机合成英语通过 FastAPI 网关完成 1 次真实 `qwen-audio-3.1-realtime-flash` 单轮请求，收到转写、分帧音频、回复文字和 `turn_complete`，约 3,164 ms。未核对账单，未宣称手机首声、声学质量或多轮稳定性。[真实冒烟记录](evidence/C16-20261222-qwen-realtime-smoke.md)
+- **C17 · 跨会话学习者长期记忆设计**　归档知识点表、评分建议闸门、手机 SQLite v7、画像和会话注入的设计与执行计划。首版不新增模型调用，不保存原始录音或服务端画像。[设计记录](evidence/C17-learner-memory-design.md)
 - **C14a · HTTP debug 真机回归与模型下拉修复**　在 Android 真机上启动应用并安装 HTTP debug APK，发现模型选择下拉框长文本溢出，改为展开布局和单行省略。修复后 Flutter 50 项测试、静态分析和离线 APK 构建通过，修复包 SHA-256 为 `221E8E7DABCB094C293D03EA702F3E88F51B28ED55377CA2F853A51287CCCEC2`。设备再次断开，声学和系统中断用例仍未完成。[真机记录](evidence/C14-20261222-android-http-debug.md)
 
 ## 2026-12-14

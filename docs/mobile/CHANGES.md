@@ -54,6 +54,7 @@
 - **C17b · 评分建议字面闸门**　评分提示词要求回显真实用户话轮和原句片段。服务端只保留指向真实用户话轮且逐字命中的建议，未知知识点归为“其他”，模拟评分不生成建议。定向评分回归 14 项通过。[C17 设计记录](evidence/C17-learner-memory-design.md)
 - **C17c · 复盘建议字段透传**　summary API 透传知识点、标签、错句和改写字段，并为历史评分结果提供空字符串默认值。新增 2 项接口回归，连同评分测试共 9 项通过。[C17 设计记录](evidence/C17-learner-memory-design.md)
 - **C17d · 会话开始净化 learner focus**　会话入口接收学员确认的错误点，折叠空白、限制长度、去重并最多保留 3 条，旧会话兼容空列表。新增 3 项定向测试，连同会话回归共 23 项通过。[C17 设计记录](evidence/C17-learner-memory-design.md)
+- **C17e · 把 learner focus 注入陪练提示词**　Turn、pipeline 实时和 Qwen Audio Realtime 均接收已净化的 learner focus，提示词明确将引用文本视为数据并禁止提及清单。新增提示词和话轮转发回归，17 项通过。[C17 设计记录](evidence/C17-learner-memory-design.md)
 - **C14a · HTTP debug 真机回归与模型下拉修复**　在 Android 真机上启动应用并安装 HTTP debug APK，发现模型选择下拉框长文本溢出，改为展开布局和单行省略。修复后 Flutter 50 项测试、静态分析和离线 APK 构建通过，修复包 SHA-256 为 `221E8E7DABCB094C293D03EA702F3E88F51B28ED55377CA2F853A51287CCCEC2`。设备再次断开，声学和系统中断用例仍未完成。[真机记录](evidence/C14-20261222-android-http-debug.md)
 
 ## 2026-12-14

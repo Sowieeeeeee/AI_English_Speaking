@@ -97,6 +97,7 @@ class DialogueTurnService:
                     history,
                     scene_context=record.scene_context,
                     context_material=record.context_material,
+                    learner_focus=record.learner_focus,
                 )
             except Exception as exc:
                 logger.exception("LLM failed for session %s", session_id)

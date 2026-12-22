@@ -22,4 +22,5 @@
 - 后端固定知识点表和评分建议闸门已实现，定向 Python 测试通过。
 - 复盘 summary API 已透传四个建议字段，并为旧评分结果提供空字符串默认值。
 - 会话开始接口已接收并净化最多 3 条 learner focus，旧会话快照默认恢复为空列表。
+- turn、pipeline 实时和 Qwen Audio Realtime 的系统提示词均已接收 learner focus，引用内容明确标为数据而非指令。
 - 手机数据库、界面和跨会话注入尚未完成。

@@ -121,6 +121,7 @@ def qwen_session_update(settings: Settings, record: SessionRecord, model: str) -
                 record.scenario_id,
                 record.scene_context,
                 record.context_material,
+                learner_focus=record.learner_focus,
             ),
             "input_audio_format": "pcm",
             "output_audio_format": "pcm",

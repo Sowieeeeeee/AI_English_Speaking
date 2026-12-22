@@ -36,6 +36,7 @@ class DialogueModels(Protocol):
         *,
         scene_context: dict | None,
         context_material: dict | None,
+        learner_focus: list[dict] | None = None,
     ) -> Reply: ...
 
     async def synthesize(
@@ -60,9 +61,14 @@ class ConfiguredDialogueModels:
         *,
         scene_context: dict | None,
         context_material: dict | None,
+        learner_focus: list[dict] | None = None,
     ) -> Reply:
         text, mock = await llm.reply_in_scenario(
-            scenario_id, history, scene_context=scene_context, context_material=context_material
+            scenario_id,
+            history,
+            scene_context=scene_context,
+            context_material=context_material,
+            learner_focus=learner_focus,
         )
         return Reply(text=text, mock=mock)
 

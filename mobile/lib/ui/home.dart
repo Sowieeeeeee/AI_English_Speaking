@@ -268,7 +268,7 @@ class _HomeState extends State<Home> {
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 6),
-          const Text('选择只影响本次联网会话。供应商密钥仍由 HTTPS 后端保存。'),
+          const Text('选择只影响本次联网会话。供应商密钥仍由后端保存。'),
           const SizedBox(height: 10),
           if (realtimeOptionsBusy)
             const LinearProgressIndicator()
@@ -276,6 +276,7 @@ class _HomeState extends State<Home> {
             DropdownButtonFormField<String>(
               key: ValueKey(realtimeChoice),
               initialValue: selected == null ? null : realtimeChoice,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: '对话引擎'),
               items: [
                 for (final option in realtimeOptions)
@@ -283,6 +284,8 @@ class _HomeState extends State<Home> {
                     value: '${option.provider}::${option.model}',
                     child: Text(
                       option.configured ? option.label : '${option.label}（未配置）',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
               ],

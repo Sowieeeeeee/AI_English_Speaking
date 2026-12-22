@@ -111,6 +111,8 @@ C10g · 2026-12-21 · G2-01 / G5-01　补上正式 Android INTERNET 权限和仅
 
 C16a · 2026-12-22 · G2-01 / G5-01　网关新增 `pipeline` 与 Qwen Audio Realtime 会话选择，白名单支持 `qwen-audio-3.1-realtime-flash`。手机端读取 `/api/realtime/options` 并发送本次选择，Qwen 的 24 kHz PCM16 在网关转换为现有 16 kHz 播放协议。新增 HTTPS-only C14 构建脚本。自动检查记录在提交时更新，真实 Qwen 请求、Android 真机和 iOS 仍未验收。[模型决策](evidence/C16-realtime-model-selection.md)
 
+C14a · 2026-12-22 · G2-01 / G5-01　按 HTTP debug 地址重建并安装 Android 包。发现并修复模型选择下拉框长文本溢出，修复包 SHA-256 为 `221E8E7DABCB094C293D03EA702F3E88F51B28ED55377CA2F853A51287CCCEC2`。设备再次断开，麦克风、播放、耳机、蓝牙、系统中断和真实多轮练习仍未验收。[真机记录](evidence/C14-20261222-android-http-debug.md)
+
 看 C04 的对比和手机直连依据，确认选用模型、鉴权方式、Android 和 iOS 顺序、首版功能、验收指标、后续任务与自动提交范围。可明确批准只做模拟原型。引入自建凭证服务、代管 Key、默认留存原音、云同步或新接收方，必须重新评估并确认变更。
 
 ### G3　设备与个人数据 · 未授权

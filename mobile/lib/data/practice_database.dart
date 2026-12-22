@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../practice/lesson.dart';
+import 'learner_memory.dart';
 import 'realtime_turn.dart';
 
 /// Local lessons have no audio, provider identifiers, or authentication data.
@@ -22,7 +23,7 @@ class PracticeDatabase {
     final db = await dbFactory.openDatabase(
       location,
       options: OpenDatabaseOptions(
-        version: 6,
+        version: 7,
         onCreate: (db, version) => migrate(db, 0, version),
         onUpgrade: migrate,
       ),
@@ -81,6 +82,30 @@ class PracticeDatabase {
     }
     if (from < 6 && to >= 6) {
       await db.execute("ALTER TABLE sessions ADD COLUMN origin_json TEXT");
+    }
+    if (from < 7 && to >= 7) {
+      await db.execute('''CREATE TABLE learner_evidence (
+        id TEXT PRIMARY KEY NOT NULL,
+        session_id TEXT NOT NULL,
+        source_kind TEXT NOT NULL,
+        turn_ref INTEGER NOT NULL CHECK(turn_ref >= 0),
+        knowledge_point TEXT NOT NULL,
+        knowledge_point_label TEXT NOT NULL,
+        learner_text TEXT NOT NULL,
+        wrong_span TEXT NOT NULL DEFAULT '',
+        suggested_span TEXT NOT NULL DEFAULT '',
+        confirmed_at INTEGER NOT NULL,
+        retracted_at INTEGER,
+        UNIQUE(session_id, turn_ref, knowledge_point, wrong_span)
+      )''');
+      await db.execute(
+        'CREATE INDEX evidence_point ON learner_evidence(knowledge_point, confirmed_at)',
+      );
+      await db.execute('''CREATE TABLE learner_point_state (
+        knowledge_point TEXT PRIMARY KEY NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('active','resolved')),
+        updated_at INTEGER NOT NULL
+      )''');
     }
   }
 
@@ -217,7 +242,12 @@ class PracticeDatabase {
     }
     if (ids.isEmpty) return;
     final placeholders = List.filled(ids.length, '?').join(',');
-    for (final table in ['turns', 'realtime_turns', 'realtime_turn_events']) {
+    for (final table in [
+      'turns',
+      'realtime_turns',
+      'realtime_turn_events',
+      'learner_evidence',
+    ]) {
       await tx.delete(
         table,
         where: 'session_id IN ($placeholders)',
@@ -225,6 +255,9 @@ class PracticeDatabase {
       );
     }
     await tx.delete('sessions', where: 'id IN ($placeholders)', whereArgs: ids);
+    if (id == null) {
+      await tx.delete('learner_point_state');
+    }
   });
 
   Future<bool> beginRealtimeTurn({
@@ -389,4 +422,75 @@ class PracticeDatabase {
         ),
     ];
   }
+
+  Future<void> rememberEvidence(LearnerEvidence evidence) async {
+    final updated = await _db.update(
+      'learner_evidence',
+      {
+        'retracted_at': null,
+        'confirmed_at': evidence.confirmedAt.microsecondsSinceEpoch,
+        'learner_text': evidence.learnerText,
+        'suggested_span': evidence.suggestedSpan,
+        'knowledge_point_label': evidence.knowledgePointLabel,
+      },
+      where:
+          'session_id = ? AND turn_ref = ? AND knowledge_point = ? AND wrong_span = ?',
+      whereArgs: [
+        evidence.sessionId,
+        evidence.turnRef,
+        evidence.knowledgePoint,
+        evidence.wrongSpan,
+      ],
+    );
+    if (updated > 0) return;
+    await _db.insert(
+      'learner_evidence',
+      evidence.toRow(),
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  Future<bool> retractEvidence(String id) async {
+    final changed = await _db.update(
+      'learner_evidence',
+      {'retracted_at': DateTime.now().microsecondsSinceEpoch},
+      where: 'id = ? AND retracted_at IS NULL',
+      whereArgs: [id],
+    );
+    return changed == 1;
+  }
+
+  Future<List<LearnerEvidence>> loadEvidence({String? sessionId}) async {
+    final rows = await _db.query(
+      'learner_evidence',
+      where: sessionId == null ? null : 'session_id = ?',
+      whereArgs: sessionId == null ? null : [sessionId],
+      orderBy: 'confirmed_at DESC',
+    );
+    return [for (final row in rows) LearnerEvidence.fromRow(row)];
+  }
+
+  Future<void> setPointResolved(
+    String knowledgePoint, {
+    required bool resolved,
+  }) async {
+    await _db.insert('learner_point_state', {
+      'knowledge_point': knowledgePoint,
+      'status': resolved ? 'resolved' : 'active',
+      'updated_at': DateTime.now().microsecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<Set<String>> loadResolvedPoints() async {
+    final rows = await _db.query(
+      'learner_point_state',
+      columns: const ['knowledge_point'],
+      where: 'status = ?',
+      whereArgs: const ['resolved'],
+    );
+    return {for (final row in rows) row['knowledge_point'] as String};
+  }
+
+  Future<LearnerProfile> loadLearnerProfile() async =>
+      buildLearnerProfile(await loadEvidence(), await loadResolvedPoints());
 }

@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
+import '../data/learner_memory.dart';
 import '../practice/book.dart';
 import '../practice/lesson.dart';
 import '../practice/reader.dart';
@@ -63,6 +65,8 @@ class _PracticePageState extends State<PracticePage>
   bool reviewBusy = false;
   String? reviewMessage;
   final dismissedReviews = <int>{};
+  List<LearnerEvidence> remembered = const [];
+  final repeatWithRemember = <int>{};
 
   @override
   void initState() {
@@ -221,7 +225,14 @@ class _PracticePageState extends State<PracticePage>
     });
     try {
       final result = await backend.getSessionSummary(session.id);
-      if (mounted) setState(() => review = result);
+      final rows = await widget.book.database?.loadEvidence(
+        sessionId: session.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        review = result;
+        remembered = rows ?? const [];
+      });
     } on BackendGatewayException catch (error) {
       if (mounted) setState(() => reviewMessage = error.message);
     } finally {
@@ -269,6 +280,49 @@ class _PracticePageState extends State<PracticePage>
           ),
         ),
       );
+    } catch (_) {
+      if (mounted) showFailure(context);
+    }
+  }
+
+  bool isRemembered(BackendScoreDetail score) => remembered.any(
+    (row) =>
+        !row.retracted &&
+        row.turnRef == score.turnIndex &&
+        row.knowledgePoint == score.knowledgePoint &&
+        row.wrongSpan == score.wrongSpan,
+  );
+
+  bool canRemember(BackendScoreDetail score) =>
+      score.hasSuggestion &&
+      review?.learnerTextAt(score.turnIndex)?.contains(score.wrongSpan) == true;
+
+  Future<void> rememberPoint(
+    BackendScoreDetail score, {
+    required bool withRepeat,
+  }) async {
+    final database = widget.book.database;
+    final learnerText = review?.learnerTextAt(score.turnIndex);
+    if (database == null || !canRemember(score) || learnerText == null) return;
+    try {
+      await database.rememberEvidence(
+        LearnerEvidence(
+          id: const Uuid().v4(),
+          sessionId: session.id,
+          sourceKind: 'realtime',
+          turnRef: score.turnIndex,
+          knowledgePoint: score.knowledgePoint,
+          knowledgePointLabel: score.knowledgePointLabel,
+          learnerText: learnerText,
+          wrongSpan: score.wrongSpan,
+          suggestedSpan: score.suggestedSpan,
+          confirmedAt: DateTime.now(),
+        ),
+      );
+      final rows = await database.loadEvidence(sessionId: session.id);
+      if (!mounted) return;
+      setState(() => remembered = rows);
+      if (withRepeat) await createRepeat(score);
     } catch (_) {
       if (mounted) showFailure(context);
     }
@@ -861,6 +915,39 @@ class _PracticePageState extends State<PracticePage>
                 if (score.correction.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text('建议表达：${score.correction}'),
+                ],
+                if (canRemember(score)) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '${score.knowledgePointLabel}：${score.wrongSpan} → ${score.suggestedSpan}',
+                  ),
+                  Row(
+                    children: [
+                      Checkbox(
+                        value: repeatWithRemember.contains(score.turnIndex),
+                        onChanged: (value) => setState(() {
+                          if (value ?? false) {
+                            repeatWithRemember.add(score.turnIndex);
+                          } else {
+                            repeatWithRemember.remove(score.turnIndex);
+                          }
+                        }),
+                      ),
+                      const Text('顺便加入重练'),
+                      const SizedBox(width: 8),
+                      FilledButton.tonal(
+                        onPressed: isRemembered(score)
+                            ? null
+                            : () => rememberPoint(
+                                score,
+                                withRepeat: repeatWithRemember.contains(
+                                  score.turnIndex,
+                                ),
+                              ),
+                        child: Text(isRemembered(score) ? '已记住' : '记住这个点'),
+                      ),
+                    ],
+                  ),
                 ],
                 Row(
                   children: [

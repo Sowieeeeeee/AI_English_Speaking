@@ -9,6 +9,7 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 from backend.app.core.scenario_catalog import get_scenario
 from backend.app.core.scenario_variants import pick_variant
 from backend.app.core.session_store import VALID_MODES, SessionNotFound, session_store
+from backend.app.config import get_settings, resolved_realtime_model, resolved_realtime_provider
 from backend.app.models.schemas import (
     SessionEndRequest,
     SessionStartRequest,
@@ -37,6 +38,8 @@ class StartRequestPayload:
     audio_format: str = "mp3"
     context_text: str = ""
     context_filename: str = ""
+    realtime_provider: str = ""
+    realtime_model: str = ""
 
 
 def _validate_audio_format(value: str) -> str:
@@ -108,6 +111,8 @@ async def _parse_start_request(request: Request) -> StartRequestPayload:
             audio_format=_validate_audio_format(payload.audio_format),
             context_text=payload.context_text or "",
             context_filename=payload.context_filename or "",
+            realtime_provider=payload.realtime_provider or "",
+            realtime_model=payload.realtime_model or "",
         )
 
     if "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type:
@@ -129,6 +134,8 @@ async def _parse_start_request(request: Request) -> StartRequestPayload:
             audio_format=_validate_audio_format(str(form.get("audio_format") or "mp3")),
             context_text=str(form.get("context_text") or "").strip(),
             context_filename=str(form.get("context_filename") or "").strip(),
+            realtime_provider=str(form.get("realtime_provider") or "").strip(),
+            realtime_model=str(form.get("realtime_model") or "").strip(),
         )
 
     raise HTTPException(
@@ -146,6 +153,21 @@ async def start_session(request: Request) -> SessionStartResponse:
         raise HTTPException(status_code=404, detail=f"Unknown scenario: {payload.scenario_id}")
 
     session_mode = payload.mode if payload.mode in VALID_MODES else "turn"
+
+    realtime_provider = ""
+    realtime_model = ""
+    if session_mode == "realtime":
+        try:
+            settings = get_settings()
+            realtime_provider = resolved_realtime_provider(
+                payload.realtime_provider or settings.realtime_provider
+            )
+            realtime_model = resolved_realtime_model(
+                realtime_provider,
+                payload.realtime_model or None,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     context_material: dict | None = None
     if payload.context_file is not None and payload.context_file.filename:
@@ -245,6 +267,8 @@ async def start_session(request: Request) -> SessionStartResponse:
         variant_id=variant_id,
         scene_context=scene_context,
         context_material=context_material,
+        realtime_provider=realtime_provider,
+        realtime_model=realtime_model,
     )
 
     return SessionStartResponse(
@@ -274,6 +298,8 @@ async def start_session(request: Request) -> SessionStartResponse:
         context_has_structure=bool((context_material or {}).get("structure_version")),
         context_page_count=int((context_material or {}).get("page_count") or 0),
         context_outline=(context_material or {}).get("outline_text", ""),
+        realtime_provider=realtime_provider or "pipeline",
+        realtime_model=realtime_model or "pipeline-asr-llm-tts",
     )
 
 
@@ -411,4 +437,6 @@ async def resume_session(
         context_page_count=int((record.context_material or {}).get("page_count") or 0),
         context_outline=(record.context_material or {}).get("outline_text", ""),
         resume_session_id="",
+        realtime_provider=record.realtime_provider or "pipeline",
+        realtime_model=record.realtime_model or "pipeline-asr-llm-tts",
     )

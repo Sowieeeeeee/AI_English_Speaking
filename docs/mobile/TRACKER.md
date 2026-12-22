@@ -36,8 +36,8 @@
 ### D　真机和交付
 
 - [ ] [C14　Android 内测验收](PLAN.md#c14)　·　进行中，验收脚本已完成，待真机　·　[准备记录](evidence/C14-android-readiness.md)　·　依赖 C13　·　G2 G3 G1
-- [ ] [C15　iOS 适配与验收](PLAN.md#c15)　·　源代码适配完成，阻塞于 macOS/Xcode/iPhone　·　[准备记录](evidence/C15-ios-readiness.md)　·　依赖 C13　·　G2 G3 G1 G4
-- [ ] [C16　发布候选复核](PLAN.md#c16)　·　复核材料和审计脚本完成，发布暂缓　·　[复核记录](evidence/C16-release-candidate.md)　·　依赖 C14 C15　·　G2
+- [ ] [C15　iOS 适配与验收](PLAN.md#c15)　·　源代码适配完成，因无 macOS/Xcode/iPhone 无限期搁置，不阻塞 Android 候选版　·　[准备记录](evidence/C15-ios-readiness.md)　·　依赖 C13　·　G2 G3 G1 G4
+- [ ] [C16　发布候选复核](PLAN.md#c16)　·　Android 候选版材料、模型切换和 HTTPS 构建入口完成，等待 C14；iOS 轨道单独搁置　·　[复核记录](evidence/C16-release-candidate.md)　·　依赖 C14　·　G2
 
 **任务状态**　未开始 → 进行中 → 待验收 → 已完成。待审核、阻塞和待复测须写清原因、责任人、可继续的工作和恢复条件。撤销后恢复未完成状态，并保留原记录。跳过和未测不计通过。只有完成规定检查并记录证据才勾选。部分通过时按平台列明结果。
 
@@ -108,6 +108,8 @@ C10e · 2026-12-17 · G2-01　实时 WebSocket 增加音频格式协商。手机
 C10f · 2026-12-18 · G2-01 / G5-01　完成连续 PCM 流、自动判停、插话重启、开场和恢复 PCM16、真实百炼两轮联调、Android debug APK 构建及全量回归。C10 当前只剩真机麦克风、播放、网络切换和声学时延验收，归入 C14，不把开发机结果当作真机通过。[验收记录](evidence/C10f-closure.md)
 
 C10g · 2026-12-21 · G2-01 / G5-01　补上正式 Android INTERNET 权限和仅 debug 的局域网 HTTP 联调开关。真实 FastAPI 健康检查和一条合成英语端到端链路通过，生成带本机局域网地址的 debug APK。当前机器没有连接 Android 设备，未把安装、声学、耳机、蓝牙、网络切换和系统中断记为通过。[验收记录](evidence/C10g-lan-debug.md)
+
+C16a · 2026-12-22 · G2-01 / G5-01　网关新增 `pipeline` 与 Qwen Audio Realtime 会话选择，白名单支持 `qwen-audio-3.1-realtime-flash`。手机端读取 `/api/realtime/options` 并发送本次选择，Qwen 的 24 kHz PCM16 在网关转换为现有 16 kHz 播放协议。新增 HTTPS-only C14 构建脚本。自动检查记录在提交时更新，真实 Qwen 请求、Android 真机和 iOS 仍未验收。[模型决策](evidence/C16-realtime-model-selection.md)
 
 看 C04 的对比和手机直连依据，确认选用模型、鉴权方式、Android 和 iOS 顺序、首版功能、验收指标、后续任务与自动提交范围。可明确批准只做模拟原型。引入自建凭证服务、代管 Key、默认留存原音、云同步或新接收方，必须重新评估并确认变更。
 

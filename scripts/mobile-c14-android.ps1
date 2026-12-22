@@ -1,13 +1,22 @@
 param(
     [string]$ApkPath = "$PSScriptRoot\..\mobile\build\app\outputs\flutter-apk\app-debug.apk",
     [string]$BackendUrl = "",
-    [switch]$Install
+    [switch]$Install,
+    [switch]$RequireHttps
 )
 
 $ErrorActionPreference = "Stop"
 $apk = [System.IO.Path]::GetFullPath($ApkPath)
 if (-not (Test-Path -LiteralPath $apk -PathType Leaf)) {
     throw "APK not found: $apk"
+}
+
+if ($RequireHttps -and $BackendUrl.Trim()) {
+    $backendUri = [Uri]::new($BackendUrl.Trim())
+    if ($backendUri.Scheme -ne 'https' -or [string]::IsNullOrWhiteSpace($backendUri.Host) -or
+        $backendUri.UserInfo -or $backendUri.Query -or $backendUri.Fragment) {
+        throw "-RequireHttps requires a complete HTTPS backend URL without credentials, query, or fragment"
+    }
 }
 
 $aapt = Get-ChildItem "$env:ANDROID_SDK_ROOT\build-tools" -Recurse -Filter aapt.exe -ErrorAction SilentlyContinue |
@@ -50,6 +59,8 @@ if ($BackendUrl.Trim()) {
     permissions = $permissions
     adb_available = [bool]$adb
     authorized_devices = $devices.Count
+    backend_url = if ($BackendUrl.Trim()) { $BackendUrl.Trim() } else { $null }
+    https_required = [bool]$RequireHttps
     backend_status = if ($health) { $health.status } else { 'not_checked' }
     backend_mock_mode = if ($health) { $health.mock_mode } else { $null }
 } | ConvertTo-Json -Compress

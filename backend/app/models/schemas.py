@@ -48,6 +48,14 @@ class SessionStartRequest(BaseModel):
         description="User-confirmed material excerpt. Only this selection is stored and sent to dialogue models.",
     )
     context_filename: str = Field(default="", description="Original material filename for citation only.")
+    realtime_provider: str = Field(
+        default="",
+        description="Optional realtime provider override. Empty uses the gateway default.",
+    )
+    realtime_model: str = Field(
+        default="",
+        description="Optional realtime model override. Empty uses the provider default.",
+    )
 
 
 class SessionStartResponse(BaseModel):
@@ -93,6 +101,8 @@ class SessionStartResponse(BaseModel):
         default="",
         description="Non-empty when an unfinished session exists for this scenario.",
     )
+    realtime_provider: str = "pipeline"
+    realtime_model: str = "pipeline-asr-llm-tts"
 
 
 class TranscriptTurn(BaseModel):

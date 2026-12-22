@@ -126,6 +126,15 @@ ASR_MODEL=qwen3-asr-flash
 # TTS (text to speech)
 TTS_API_KEY=
 TTS_BASE_URL=
+
+# Realtime gateway model selection
+REALTIME_PROVIDER=pipeline
+REALTIME_MODEL=qwen-audio-3.1-realtime-flash
+REALTIME_API_KEY=
+REALTIME_BASE_URL=wss://<业务空间ID>.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime
+REALTIME_WORKSPACE_ID=
+REALTIME_VOICE=longanqian_v3.1
+REALTIME_TURN_DETECTION=push_to_talk
 ```
 
 #### 方式 A：本地体验（无需 API Key）
@@ -139,6 +148,8 @@ TTS_BASE_URL=
 3. 将同一地域、同一业务空间的 OpenAI 兼容 Base URL 填入 `ASR_BASE_URL`。北京专属地址形如 `https://<业务空间ID>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`。程序会补上 `/chat/completions`。上面的通用域名仍可用于存量配置。
 4. `LLM_API_KEY`、`TTS_API_KEY` 可留空，会自动复用 `ASR_API_KEY`。
 5. 保存后启动或重启服务。`/api/health` 用于核对本机读取的配置，验证上游识别还要检查真实请求是否返回非空文本。
+
+联网手机可在设置页切换 `pipeline` 和 Qwen Audio Realtime。网关默认使用 `pipeline`，选择 `qwen_audio` 时使用 `qwen-audio-3.1-realtime-flash` 并把 Qwen 的 24 kHz 音频转换为手机当前的 16 kHz PCM16 协议。长期 Key 只放在 FastAPI 服务端，手机构建参数只包含 `COACH_BACKEND_URL`。
 
 > **安全提示：** 切勿将真实 API Key 写入 README、文档或提交到 Git。`.env` 已在 `.gitignore` 中忽略。  
 > 通义 ASR、LLM、TTS 可共用同一百炼 Key。扫描 PDF/图片如需 OCR，可在 `.env` 追加 `OCR_API_KEY=`（同样可复用 ASR Key）。  

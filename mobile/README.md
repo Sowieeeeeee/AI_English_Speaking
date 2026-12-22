@@ -17,4 +17,6 @@ flutter build apk --debug
 
 手机端不会读取仓库根目录 `.env`，也不会把供应商 API Key 编译进应用。联网模式通过 `--dart-define=COACH_BACKEND_URL=https://后端域名` 连接 FastAPI，后端从 `.env` 读取 ASR、LLM、TTS 和其他供应商配置。设置页的 API Key 输入保留给后续 BYOK 方案，当前联网模式不使用它。录音需要用户允许麦克风权限，系统语音服务需要本地英语语音包。数据库没有额外文件加密，请勿把密钥或私密资料填入练习题。iOS 工程待 macOS 编译验证。
 
-联网模式的 FastAPI 入口为 `/api/session/start` 和 `/api/realtime/{session_id}`。手机会在创建和恢复会话时请求 PCM16 开场，并在 WebSocket 查询参数中请求 `audio_format=pcm16`。后端返回 16 kHz、单声道、16-bit 原始 PCM，供原生 `AudioTrack` 播放。Web 端省略该参数时仍使用 MP3。开发地址示例为 `--dart-define=COACH_BACKEND_URL=http://10.0.2.2:8000`，真机正式测试应使用设备可访问的 HTTPS 域名。仅 debug 变体临时允许明文 HTTP，便于手机与同一局域网内的开发机联调，不能用于外发或生产包。真实后端联调已完成，真机声学和网络验收仍待 C14。
+联网模式的 FastAPI 入口为 `/api/session/start`、`/api/realtime/options` 和 `/api/realtime/{session_id}`。手机会在创建和恢复会话时请求 PCM16 开场，并在 WebSocket 查询参数中请求 `audio_format=pcm16`。后端返回 16 kHz、单声道、16-bit 原始 PCM，供原生 `AudioTrack` 播放。Web 端省略该参数时仍使用 MP3。开发地址示例为 `--dart-define=COACH_BACKEND_URL=http://10.0.2.2:8000`，真机正式测试应使用设备可访问的 HTTPS 域名。联网设置页会读取网关可用的实时模型，选择只写入当前会话请求，不发送 API Key。兼容管线和 Qwen Audio Realtime 都复用同一套手机事件协议。
+
+正式 C14 包使用 `scripts/mobile-c14-build-https.ps1 -BackendUrl https://<后端域名>` 重新构建。仅 debug 变体临时允许明文 HTTP，便于手机与同一局域网内的开发机联调，不能用于正式验收或外发包。真实后端联调已完成，Qwen Realtime 真请求、Android 真机声学和网络验收仍待 C14。

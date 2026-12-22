@@ -1,13 +1,14 @@
 # C16 · 发布候选复核
 
-2026-12-21。此记录完成发布候选材料和审计工具，当前结论为“暂缓”。
+2026-12-22。此记录完成 Android 发布候选材料、模型切换和 HTTPS 构建入口。Android 只等待 C14，iOS 因无 macOS/Xcode 无限期搁置。
 
 ## 候选范围
 
 - Flutter/Dart：3.41.9 / 3.11.5
 - Android：debug 内测包，包名 `com.speakingcoach.practice.dev`
-- iOS：同一 Dart 业务逻辑，Swift 原生桥已接入，待 macOS/Xcode 构建
+- iOS：同一 Dart 业务逻辑，Swift 原生桥已接入，macOS/Xcode 构建和真机验收无限期搁置
 - 后端：FastAPI，移动端通过 `COACH_BACKEND_URL` 访问，正式构建要求 HTTPS/WSS
+- 实时模型：网关可按会话选择现有兼容管线或 Qwen Audio Realtime，默认仍为兼容管线
 
 ## 隐私和权限
 
@@ -21,6 +22,7 @@
 1. 从候选源码和锁定依赖构建 Android debug 包，执行 `scripts/mobile-c14-android.ps1` 核对 SHA、包名和权限。
 2. 安装前保留上一测试包和本机数据库副本。升级失败时停止写入，恢复上一 APK 和数据库副本。
 3. 后端切换只修改 `COACH_BACKEND_URL`，不把供应商 Key 放入构建参数。
+4. C14 正式包使用 `scripts/mobile-c14-build-https.ps1 -BackendUrl https://<后端域名>`，脚本会重新注入 HTTPS 地址后构建并执行 `-RequireHttps` 检查。
 4. 删除练习会删除本地会话、话轮和由复盘创建的重练。后端会话删除接口单独执行。
 
 ## 自动审计
@@ -39,5 +41,6 @@
 - Android debug APK：已构建，SHA-256 `C8F994E6CDFA0EE1DF1C67ABF3D75E1A218B6BFA462ABFD0B23EFB2F4BF88C96`
 - MOCK 本地端到端冒烟：资料预览、确认选段、会话结束、复盘重试和删除均返回成功，最终会话快照不含未选标记
 - Android 真机：未连接，C14 未通过
-- iOS Xcode/签名/iPhone：当前 Windows 环境不可用，C15 未通过
-- 发布建议：暂缓外发和上架，等待 C14/C15 独立证据后复核
+- iOS Xcode/签名/iPhone：当前 Windows 环境不可用，C15 无限期搁置，不作为 Android 候选版前置
+- Qwen Audio Realtime：已完成网关适配和自动测试，未做真实 WebSocket 请求或模型费用/时延验收
+- Android 候选版结论：等待 HTTPS 重建、Android 真机和 C14 证据后复核。iOS 另行复核，不与 Android 结论合并。

@@ -27,6 +27,6 @@ $forbidden = @(
     forbidden_paths = @($forbidden)
     android_apk = $apkInfo
     android_device_acceptance = 'pending_device'
-    ios_build = 'pending_macos_xcode'
-    release_decision = '暂缓，等待 C14 真机和 C15 macOS/iPhone 证据'
+    ios_build = 'deferred_no_macos'
+    release_decision = 'Android 候选版等待 C14 HTTPS 重建和真机，iOS C15 无 macOS 无限期暂搁'
 } | ConvertTo-Json -Depth 5

@@ -179,6 +179,29 @@ def _build_messages(
     return messages
 
 
+def realtime_instructions(
+    scenario_id: str,
+    scene_context: dict | None = None,
+    context_material: dict | None = None,
+) -> str:
+    """Build the compact spoken-session prompt used by a realtime provider."""
+    system_prompt = _load_system_prompt(scenario_id)
+    spoken_rules = _load_spoken_output_rules()
+    if spoken_rules:
+        system_prompt = f"{system_prompt}\n\n{spoken_rules}"
+    if scenario_id == "custom":
+        teaching_style = _load_teaching_style()
+        if teaching_style:
+            system_prompt = f"{system_prompt}\n\n{teaching_style}"
+    for block in (
+        _scene_context_block(scene_context),
+        _context_material_block(context_material),
+    ):
+        if block:
+            system_prompt = f"{system_prompt}\n\n{block}"
+    return system_prompt
+
+
 def _mock_reply(scenario_id: str, history: list[dict]) -> str:
     replies = MOCK_REPLIES.get(scenario_id, [MOCK_DEFAULT])
     user_turns = sum(1 for m in history if m.get("role") == "user")

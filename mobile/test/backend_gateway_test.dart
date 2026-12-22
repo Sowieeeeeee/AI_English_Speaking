@@ -79,6 +79,64 @@ void main() {
     gateway.close();
   });
 
+  test('loads provider-neutral realtime options without a key', () async {
+    final client = RecordingHttpClient()
+      ..responseBody = jsonEncode({
+        'selected_provider': 'qwen_audio',
+        'selected_model': 'qwen-audio-3.1-realtime-flash',
+        'options': [
+          {
+            'provider': 'qwen_audio',
+            'model': 'qwen-audio-3.1-realtime-flash',
+            'label': 'Qwen realtime',
+            'configured': true,
+          },
+        ],
+      });
+    final gateway = BackendGatewayClient(
+      config: BackendGatewayConfig.parse('https://coach.example.com'),
+      httpClient: client,
+    );
+
+    final options = await gateway.getRealtimeOptions();
+
+    expect(options.selectedProvider, 'qwen_audio');
+    expect(options.options.single.model, 'qwen-audio-3.1-realtime-flash');
+    expect(
+      client.request?.url.toString(),
+      'https://coach.example.com/api/realtime/options',
+    );
+    expect(client.request?.headers['authorization'], isNull);
+    gateway.close();
+  });
+
+  test('sends an explicit model choice without sending a credential', () async {
+    final client = RecordingHttpClient()
+      ..responseBody = jsonEncode({
+        'session_id': 'server-session-3',
+        'role_label': 'Coach',
+        'opening_reply': 'Welcome.',
+        'opening_audio_base64': '',
+        'opening_audio_mime': 'audio/mpeg',
+      });
+    final gateway = BackendGatewayClient(
+      config: BackendGatewayConfig.parse('https://coach.example.com'),
+      httpClient: client,
+    );
+
+    await gateway.startSession(
+      scenarioId: 'interview',
+      mode: 'realtime',
+      realtimeProvider: 'qwen_audio',
+      realtimeModel: 'qwen-audio-3.1-realtime-flash',
+    );
+
+    expect(client.request?.body, contains('qwen_audio'));
+    expect(client.request?.body, contains('qwen-audio-3.1-realtime-flash'));
+    expect(client.request?.body, isNot(contains('api_key')));
+    gateway.close();
+  });
+
   test(
     'sends only the confirmed material excerpt when starting a session',
     () async {

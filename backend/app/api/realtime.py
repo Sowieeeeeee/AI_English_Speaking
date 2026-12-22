@@ -16,12 +16,57 @@ from backend.app.services.dialogue_turn import (
     TurnSuperseded,
     dialogue_turns,
 )
+from backend.app.config import (
+    QWEN_REALTIME_MODELS,
+    REALTIME_PROVIDER_PIPELINE,
+    REALTIME_PROVIDER_QWEN_AUDIO,
+    get_settings,
+    realtime_is_configured,
+    resolved_realtime_model,
+    resolved_realtime_provider,
+)
+from backend.app.services.realtime_qwen import serve_qwen_dialogue
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/realtime", tags=["realtime"])
 
 MIN_AUDIO_BYTES = 200
 SUPPORTED_AUDIO_FORMATS = frozenset({"mp3", "pcm16"})
+
+
+@router.get("/options")
+def realtime_options() -> dict:
+    """List gateway-side realtime choices without returning credentials."""
+    settings = get_settings()
+    try:
+        selected_provider = resolved_realtime_provider()
+        selected_model = resolved_realtime_model(selected_provider)
+    except ValueError:
+        selected_provider = REALTIME_PROVIDER_PIPELINE
+        selected_model = "pipeline-asr-llm-tts"
+    options = [
+        {
+            "provider": REALTIME_PROVIDER_PIPELINE,
+            "model": "pipeline-asr-llm-tts",
+            "label": "兼容模式（ASR + LLM + TTS）",
+            "configured": realtime_is_configured(REALTIME_PROVIDER_PIPELINE),
+        }
+    ]
+    options.extend(
+        {
+            "provider": REALTIME_PROVIDER_QWEN_AUDIO,
+            "model": model,
+            "label": f"千问 Audio Realtime · {model}",
+            "configured": realtime_is_configured(REALTIME_PROVIDER_QWEN_AUDIO),
+        }
+        for model in sorted(QWEN_REALTIME_MODELS, reverse=True)
+    )
+    return {
+        "selected_provider": selected_provider,
+        "selected_model": selected_model,
+        "options": options,
+        "mock_mode": settings.mock_mode,
+    }
 
 
 def _pcm16_to_wav(audio: bytes, sample_rate: int = 16000) -> bytes:
@@ -45,6 +90,17 @@ def _requested_audio_format(websocket: WebSocket) -> str | None:
 
 @router.websocket("/{session_id}")
 async def realtime_dialogue(websocket: WebSocket, session_id: str) -> None:
+    record = session_store.get(session_id)
+    if record is not None:
+        try:
+            provider = resolved_realtime_provider(
+                record.realtime_provider or get_settings().realtime_provider
+            )
+        except ValueError:
+            provider = "pipeline"
+        if provider == "qwen_audio":
+            await serve_qwen_dialogue(websocket, session_id, session_store)
+            return
     await serve_dialogue(websocket, session_id, session_store, dialogue_turns)
 
 

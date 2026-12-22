@@ -46,7 +46,8 @@
 - **C13 · 薄弱项与下次重练**　用户确认建议后创建带来源会话、目标和改写内容的短练习，重启可恢复，删除来源时级联清理重练。忽略建议不会创建练习。[验收记录](evidence/C13-repeat-practice.md)
 - **C14 · Android 内测验收准备**　新增 `scripts/mobile-c14-android.ps1`，自动核对 APK 摘要、包名、权限、ADB 设备数量和后端健康状态，并记录真机执行命令。当前没有连接 Android 真机，未把 C14 标记为通过。[准备记录](evidence/C14-android-readiness.md)
 - **C15 · iOS 适配准备**　Flutter iOS 入口启用，新增 AVAudioEngine PCM16 录音/播放桥、麦克风权限说明和 Keychain 凭证存储，并增加源文件就绪检查脚本。当前 Windows 环境没有 Xcode 或 iPhone，未把 iOS 编译、签名和真机验收标为通过。[准备记录](evidence/C15-ios-readiness.md)
-- **C16 · 发布候选复核**　新增发布候选审计脚本和隐私、权限、安装恢复、版本兼容与已知阻塞材料。当前候选结论为暂缓，等待 Android 真机 C14 和 macOS/iPhone C15 证据。[复核记录](evidence/C16-release-candidate.md)
+- **C16 · 发布候选复核**　新增发布候选审计脚本和隐私、权限、安装恢复、版本兼容与已知阻塞材料。Android 候选版只等待 C14，iOS 因无 macOS/Xcode 无限期搁置。[复核记录](evidence/C16-release-candidate.md)
+- **C16a · 实时模型可切换与 HTTPS 构建入口**　FastAPI 网关新增 `pipeline` 与 Qwen Audio Realtime 供应商选择，支持 `qwen-audio-3.1-realtime-flash` 等白名单型号，手机端通过模型列表选择本次会话。Qwen 上游 24 kHz PCM16 在网关重采样为现有手机协议的 16 kHz PCM16，长期 Key 仍只留在后端。新增 HTTPS-only C14 构建脚本和配置级回归测试。Python 全量回归 306 项、Flutter 全量测试 50 项、`flutter analyze --no-pub` 通过。真实 Qwen WebSocket、真机声学和正式发布仍未验收。[模型决策](evidence/C16-realtime-model-selection.md)
 
 ## 2026-12-14
 

@@ -21,6 +21,16 @@ class Settings(BaseSettings):
     llm_dialogue_model: str = ""
     llm_scene_model: str = ""
 
+    # Realtime model selection is kept on the gateway. The mobile app only
+    # receives a short-lived session result and never needs a provider key.
+    realtime_provider: str = "pipeline"
+    realtime_model: str = "qwen-audio-3.1-realtime-flash"
+    realtime_api_key: str = ""
+    realtime_base_url: str = ""
+    realtime_workspace_id: str = ""
+    realtime_voice: str = "longanqian_v3.1"
+    realtime_turn_detection: str = "push_to_talk"
+
     asr_api_key: str = ""
     asr_base_url: str = ""
     # Auto recognizes both DashScope and workspace-specific Qwen endpoints.
@@ -36,6 +46,33 @@ class Settings(BaseSettings):
 
     ocr_api_key: str = ""
     ocr_model: str = "qwen-vl-ocr-2025-11-20"
+
+
+REALTIME_PROVIDER_PIPELINE = "pipeline"
+REALTIME_PROVIDER_QWEN_AUDIO = "qwen_audio"
+REALTIME_PROVIDERS = frozenset({REALTIME_PROVIDER_PIPELINE, REALTIME_PROVIDER_QWEN_AUDIO})
+QWEN_REALTIME_MODELS = frozenset(
+    {
+        "qwen-audio-3.1-realtime-flash",
+        "qwen-audio-3.1-realtime-plus",
+        "qwen-audio-3.0-realtime-flash",
+        "qwen-audio-3.0-realtime-plus",
+    }
+)
+
+
+def normalize_realtime_provider(value: str | None) -> str:
+    normalized = (value or REALTIME_PROVIDER_PIPELINE).strip().lower().replace("-", "_")
+    aliases = {
+        "legacy": REALTIME_PROVIDER_PIPELINE,
+        "default": REALTIME_PROVIDER_PIPELINE,
+        "qwen": REALTIME_PROVIDER_QWEN_AUDIO,
+        "qwen_audio": REALTIME_PROVIDER_QWEN_AUDIO,
+    }
+    normalized = aliases.get(normalized, normalized)
+    if normalized not in REALTIME_PROVIDERS:
+        raise ValueError("Unsupported realtime provider.")
+    return normalized
 
 
 @lru_cache
@@ -75,6 +112,42 @@ def resolved_llm_scene_model() -> str:
     if settings.llm_model.strip():
         return settings.llm_model.strip()
     return "qwen-plus"
+
+
+def resolved_realtime_provider(value: str | None = None) -> str:
+    settings = get_settings()
+    return normalize_realtime_provider(value if value is not None else settings.realtime_provider)
+
+
+def resolved_realtime_model(
+    provider: str | None = None,
+    value: str | None = None,
+) -> str:
+    selected_provider = resolved_realtime_provider(provider)
+    settings = get_settings()
+    if selected_provider == REALTIME_PROVIDER_PIPELINE:
+        return "pipeline-asr-llm-tts"
+    model = (value if value is not None else settings.realtime_model).strip()
+    if not model:
+        model = "qwen-audio-3.1-realtime-flash"
+    if model not in QWEN_REALTIME_MODELS:
+        raise ValueError("Unsupported Qwen realtime model.")
+    return model
+
+
+def realtime_is_configured(provider: str | None = None) -> bool:
+    settings = get_settings()
+    selected_provider = resolved_realtime_provider(provider)
+    if selected_provider == REALTIME_PROVIDER_PIPELINE:
+        return bool((settings.asr_api_key or settings.llm_api_key or "").strip()) or settings.mock_mode
+    return bool(
+        (
+            settings.realtime_api_key
+            or settings.llm_api_key
+            or settings.asr_api_key
+            or ""
+        ).strip()
+    ) and not settings.mock_mode
 
 
 def tts_is_configured() -> bool:

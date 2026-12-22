@@ -18,6 +18,8 @@ class BackendGatewayConfig {
 
   Uri sessionStartUri() => httpBase.resolve('/api/session/start');
 
+  Uri realtimeOptionsUri() => httpBase.resolve('/api/realtime/options');
+
   Uri contextPreviewUri() => httpBase.resolve('/api/context/preview');
 
   Uri sessionSummaryUri(String sessionId) => httpBase.resolve(
@@ -76,6 +78,8 @@ class BackendGatewayClient {
     String customUserRole = '',
     String contextText = '',
     String contextFilename = '',
+    String realtimeProvider = '',
+    String realtimeModel = '',
   }) async {
     final response = await _http
         .post(
@@ -95,6 +99,10 @@ class BackendGatewayClient {
               'context_text': contextText.trim(),
             if (contextFilename.trim().isNotEmpty)
               'context_filename': contextFilename.trim(),
+            if (realtimeProvider.trim().isNotEmpty)
+              'realtime_provider': realtimeProvider.trim(),
+            if (realtimeModel.trim().isNotEmpty)
+              'realtime_model': realtimeModel.trim(),
           }),
         )
         .timeout(config.requestTimeout);
@@ -102,6 +110,16 @@ class BackendGatewayClient {
       throw BackendGatewayException('练习会话创建失败（HTTP ${response.statusCode}）');
     }
     return _parseSession(_decodeObject(response.body));
+  }
+
+  Future<BackendRealtimeOptions> getRealtimeOptions() async {
+    final response = await _http
+        .get(config.realtimeOptionsUri())
+        .timeout(config.requestTimeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw BackendGatewayException('实时模型列表读取失败（HTTP ${response.statusCode}）');
+    }
+    return BackendRealtimeOptions.fromJson(_decodeObject(response.body));
   }
 
   Future<BackendMaterialPreview> previewMaterial({
@@ -202,6 +220,9 @@ class BackendGatewayClient {
       openingAudioBase64: body['opening_audio_base64'] as String? ?? '',
       openingAudioMime: body['opening_audio_mime'] as String? ?? 'audio/mpeg',
       material: BackendMaterialPreview.fromJson(body),
+      realtimeProvider: body['realtime_provider'] as String? ?? 'pipeline',
+      realtimeModel:
+          body['realtime_model'] as String? ?? 'pipeline-asr-llm-tts',
     );
   }
 }
@@ -214,6 +235,8 @@ class BackendSession {
     required this.openingAudioBase64,
     required this.openingAudioMime,
     this.material,
+    this.realtimeProvider = 'pipeline',
+    this.realtimeModel = 'pipeline-asr-llm-tts',
   });
 
   final String id;
@@ -222,6 +245,64 @@ class BackendSession {
   final String openingAudioBase64;
   final String openingAudioMime;
   final BackendMaterialPreview? material;
+  final String realtimeProvider;
+  final String realtimeModel;
+}
+
+class BackendRealtimeOptions {
+  const BackendRealtimeOptions({
+    required this.selectedProvider,
+    required this.selectedModel,
+    required this.options,
+  });
+
+  final String selectedProvider;
+  final String selectedModel;
+  final List<BackendRealtimeOption> options;
+
+  factory BackendRealtimeOptions.fromJson(Map<String, dynamic> body) {
+    final raw = body['options'];
+    return BackendRealtimeOptions(
+      selectedProvider: body['selected_provider'] as String? ?? 'pipeline',
+      selectedModel:
+          body['selected_model'] as String? ?? 'pipeline-asr-llm-tts',
+      options: raw is List
+          ? raw
+                .whereType<Map>()
+                .map(
+                  (item) => BackendRealtimeOption.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ),
+                )
+                .where(
+                  (item) => item.provider.isNotEmpty && item.model.isNotEmpty,
+                )
+                .toList()
+          : const [],
+    );
+  }
+}
+
+class BackendRealtimeOption {
+  const BackendRealtimeOption({
+    required this.provider,
+    required this.model,
+    required this.label,
+    required this.configured,
+  });
+
+  final String provider;
+  final String model;
+  final String label;
+  final bool configured;
+
+  factory BackendRealtimeOption.fromJson(Map<String, dynamic> body) =>
+      BackendRealtimeOption(
+        provider: body['provider'] as String? ?? '',
+        model: body['model'] as String? ?? '',
+        label: body['label'] as String? ?? '',
+        configured: body['configured'] as bool? ?? false,
+      );
 }
 
 class BackendMaterialPreview {

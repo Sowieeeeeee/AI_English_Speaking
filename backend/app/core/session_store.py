@@ -29,6 +29,8 @@ class SessionRecord:
     mode: str = "turn"
     scene_context: dict | None = None
     context_material: dict | None = None
+    realtime_provider: str = ""
+    realtime_model: str = ""
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     ended_at: datetime | None = None
     messages: list[dict] = field(default_factory=list)
@@ -98,6 +100,8 @@ class SessionStore:
             "ended_at": record.ended_at.isoformat() if record.ended_at else None,
             "scene_context": record.scene_context,
             "context_material": record.context_material,
+            "realtime_provider": record.realtime_provider,
+            "realtime_model": record.realtime_model,
             "messages": record.messages,
             "scoring": record.scoring,
         }
@@ -124,6 +128,8 @@ class SessionStore:
         variant_id: str = "",
         scene_context: dict | None = None,
         context_material: dict | None = None,
+        realtime_provider: str = "",
+        realtime_model: str = "",
     ) -> SessionRecord:
         record = SessionRecord(
             session_id=str(uuid.uuid4()),
@@ -131,6 +137,8 @@ class SessionStore:
             mode=mode,
             scene_context=scene_context,
             context_material=context_material,
+            realtime_provider=realtime_provider,
+            realtime_model=realtime_model,
             messages=[
                 _message(
                     "assistant", opening_reply, scenario_id=scenario_id,
@@ -160,6 +168,16 @@ class SessionStore:
                 ended_at=_parse_dt(data.get("ended_at")),
                 scene_context=data.get("scene_context"),
                 context_material=data.get("context_material"),
+                realtime_provider=(
+                    data.get("realtime_provider", "")
+                    if isinstance(data.get("realtime_provider", ""), str)
+                    else ""
+                ),
+                realtime_model=(
+                    data.get("realtime_model", "")
+                    if isinstance(data.get("realtime_model", ""), str)
+                    else ""
+                ),
                 messages=[item for item in messages if isinstance(item, dict)]
                 if isinstance(messages, list) else [],
                 scoring=data.get("scoring"),

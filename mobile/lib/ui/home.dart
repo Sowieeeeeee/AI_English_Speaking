@@ -55,12 +55,17 @@ class _HomeState extends State<Home> {
   BackendMaterialPreview? materialPreview;
   bool materialBusy = false;
   String? materialMessage;
+  List<BackendRealtimeOption> realtimeOptions = const [];
+  String realtimeChoice = '';
+  bool realtimeOptionsBusy = false;
+  String? realtimeOptionsMessage;
 
   @override
   void initState() {
     super.initState();
     apiKey.addListener(_credentialInputChanged);
     unawaited(refreshCredential());
+    unawaited(loadRealtimeOptions());
   }
 
   void _credentialInputChanged() {
@@ -82,6 +87,34 @@ class _HomeState extends State<Home> {
     Scene.dining => 'ordering',
     _ => scene.name,
   };
+
+  Future<void> loadRealtimeOptions() async {
+    final backend = widget.backend;
+    if (backend == null || realtimeOptionsBusy) return;
+    setState(() => realtimeOptionsBusy = true);
+    try {
+      final result = await backend.getRealtimeOptions();
+      if (!mounted) return;
+      setState(() {
+        realtimeOptions = result.options;
+        realtimeChoice = '${result.selectedProvider}::${result.selectedModel}';
+        realtimeOptionsMessage = null;
+      });
+    } on BackendGatewayException catch (error) {
+      if (mounted) setState(() => realtimeOptionsMessage = error.message);
+    } finally {
+      if (mounted) setState(() => realtimeOptionsBusy = false);
+    }
+  }
+
+  BackendRealtimeOption? get selectedRealtimeOption {
+    for (final option in realtimeOptions) {
+      if ('${option.provider}::${option.model}' == realtimeChoice) {
+        return option;
+      }
+    }
+    return null;
+  }
 
   Future<void> chooseMaterial() async {
     if (materialBusy || widget.backend == null) return;
@@ -216,6 +249,51 @@ class _HomeState extends State<Home> {
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget realtimeModelPanel() {
+    if (widget.backend == null || mode != PracticeMode.realtime) {
+      return const SizedBox.shrink();
+    }
+    final selected = selectedRealtimeOption;
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '实时模型',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          const Text('选择只影响本次联网会话。供应商密钥仍由 HTTPS 后端保存。'),
+          const SizedBox(height: 10),
+          if (realtimeOptionsBusy)
+            const LinearProgressIndicator()
+          else if (realtimeOptions.isNotEmpty)
+            DropdownButtonFormField<String>(
+              key: ValueKey(realtimeChoice),
+              initialValue: selected == null ? null : realtimeChoice,
+              decoration: const InputDecoration(labelText: '对话引擎'),
+              items: [
+                for (final option in realtimeOptions)
+                  DropdownMenuItem(
+                    value: '${option.provider}::${option.model}',
+                    child: Text(
+                      option.configured ? option.label : '${option.label}（未配置）',
+                    ),
+                  ),
+              ],
+              onChanged: (value) =>
+                  setState(() => realtimeChoice = value ?? ''),
+            )
+          else
+            Text(
+              realtimeOptionsMessage ?? '暂时无法读取模型列表，将使用后端默认选项。',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
         ],
       ),
     );
@@ -426,6 +504,8 @@ class _HomeState extends State<Home> {
           customAiRole: scene == Scene.custom ? role.text : '',
           contextText: selectedMaterial,
           contextFilename: materialFilename,
+          realtimeProvider: selectedRealtimeOption?.provider ?? '',
+          realtimeModel: selectedRealtimeOption?.model ?? '',
         );
         remoteId = remote.id;
         openingReply = remote.openingReply;
@@ -686,6 +766,10 @@ class _HomeState extends State<Home> {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
+              if (mode == PracticeMode.realtime) ...[
+                const SizedBox(height: 10),
+                realtimeModelPanel(),
+              ],
             ],
           ),
         ),

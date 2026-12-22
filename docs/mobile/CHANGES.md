@@ -62,6 +62,7 @@
 - **C17j · 跨会话学习者记忆全量回归**　Python 全量回归 325 项，Flutter 全量测试 59 项，`flutter analyze --no-pub` 无问题，Node 实时回归 4 项通过。C17 代码链路已完成，Android/iOS 真机行为仍需独立验收。[C17 设计记录](evidence/C17-learner-memory-design.md)
 - **C18a · 学习者记忆边界加固**　修复评分结果乱序时建议绑定错误话轮的问题，保留合法的模型 `turn_index` 并为旧输出保留位置回退。清空空历史时同步清理全局已掌握状态。新增回归后，评分定向测试 15 项、记忆测试 6 项通过。[C18 加固记录](evidence/C18-learner-memory-hardening.md)
 - **C18b · C18 全量回归**　Python 全量回归 326 项，Flutter 全量测试 60 项，`flutter analyze --no-pub` 无问题，Node 实时回归 4 项通过。[C18 加固记录](evidence/C18-learner-memory-hardening.md)
+- **C19a · 听题模式隐藏题目回归**　补充开始练习和重新打开未完成会话时默认隐藏题目的 Widget 测试，只有点击“查看题目”才显示。`practice_test.dart` 12 项和静态分析通过。会话题库扩展等待真机听题测试完成后再做。[C19 记录](evidence/C19-listening-mode.md)
 - **C14a · HTTP debug 真机回归与模型下拉修复**　在 Android 真机上启动应用并安装 HTTP debug APK，发现模型选择下拉框长文本溢出，改为展开布局和单行省略。修复后 Flutter 50 项测试、静态分析和离线 APK 构建通过，修复包 SHA-256 为 `221E8E7DABCB094C293D03EA702F3E88F51B28ED55377CA2F853A51287CCCEC2`。设备再次断开，声学和系统中断用例仍未完成。[真机记录](evidence/C14-20261222-android-http-debug.md)
 
 ## 2026-12-14

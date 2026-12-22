@@ -66,6 +66,7 @@ void main() {
           expect(lesson.scene, scene);
           if (mode == PracticeMode.listening) {
             expect(find.text(lesson.prompts.first.line), findsNothing);
+            expect(find.text('听完后试着用英语回答'), findsOneWidget);
             expect(reader.played.single, lesson.prompts.first.line);
             await tap(t, '查看题目');
           }
@@ -85,6 +86,28 @@ void main() {
       );
     }
   }
+
+  testWidgets(
+    'listening mode stays text-hidden after reopening a paused session',
+    (t) async {
+      final book = PracticeBook.inMemory();
+      final reader = Reader();
+      await launch(t, book, reader);
+      await tap(t, '听题练习');
+      await tap(t, '开始练习');
+
+      final line = book.sessions.single.current.line;
+      expect(find.text(line), findsNothing);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await tap(t, '继续练习 · 求职面试');
+
+      expect(find.text(line), findsNothing);
+      expect(find.text('听完后试着用英语回答'), findsOneWidget);
+      await tap(t, '查看题目');
+      expect(find.text(line), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'small phone resumes a paused exercise and deletes only on confirmation',

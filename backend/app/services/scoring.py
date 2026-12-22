@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 
 from backend.app.config import PROJECT_ROOT, get_settings
+from backend.app.core.knowledge_points import knowledge_point_label, normalize_knowledge_point
 from backend.app.services.llm import QWEN_CHAT_BASE
 
 logger = logging.getLogger(__name__)
@@ -70,6 +71,34 @@ def _user_turns_from_transcript(transcript: list[dict]) -> list[dict]:
         if turn.get("role") == "user" and turn.get("text", "").strip():
             user_turns.append({"turn_index": idx, "text": turn["text"].strip()})
     return user_turns
+
+
+def _verified_suggestion(item: dict, text_by_index: dict[int, str]) -> dict | None:
+    """Keep a suggestion only when it quotes a real learner turn verbatim."""
+    raw_index = item.get("turn_index")
+    if isinstance(raw_index, bool) or not isinstance(raw_index, int):
+        return None
+    learner_text = text_by_index.get(raw_index)
+    if not learner_text:
+        return None
+    wrong = item.get("wrong_span")
+    suggested = item.get("suggested_span")
+    if not isinstance(wrong, str) or not isinstance(suggested, str):
+        return None
+    wrong = wrong.strip()
+    suggested = suggested.strip()
+    if not wrong or not suggested or wrong == suggested:
+        return None
+    if wrong not in learner_text:
+        return None
+    point = normalize_knowledge_point(item.get("knowledge_point"))
+    return {
+        "turn_index": raw_index,
+        "knowledge_point": point,
+        "knowledge_point_label": knowledge_point_label(point),
+        "wrong_span": wrong,
+        "suggested_span": suggested,
+    }
 
 
 def _mock_scoring(user_turns: list[dict], scenario_id: str) -> dict:
@@ -185,19 +214,36 @@ async def _llm_scoring(user_turns: list[dict], scenario_id: str) -> dict:
     turns: list[dict] = []
     summary_audio_text = ""
     keywords: list[str] = []
+    text_by_index = {ut["turn_index"]: ut["text"] for ut in user_turns}
+    suggestions: dict[int, dict] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        verified = _verified_suggestion(item, text_by_index)
+        if verified is not None:
+            suggestions[verified["turn_index"]] = verified
+
     for i, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
         if "summary_audio_text" in item:
             summary_audio_text = item.get("summary_audio_text", "")
             keywords = item.get("keywords", [])
-        else:
-            if i < len(user_turns):
-                item["turn_index"] = user_turns[i]["turn_index"]
-                item.setdefault("correction", "")
-                item["has_chinese"] = _has_chinese(user_turns[i]["text"])
-                if item["has_chinese"]:
-                    item["grammar"] = min(item.get("grammar", 3), 3)
-                    item["overall"] = min(item.get("overall", 3), 3)
-            turns.append(item)
+            continue
+        if i >= len(user_turns):
+            continue
+        item["turn_index"] = user_turns[i]["turn_index"]
+        item.setdefault("correction", "")
+        item["has_chinese"] = _has_chinese(user_turns[i]["text"])
+        if item["has_chinese"]:
+            item["grammar"] = min(item.get("grammar", 3), 3)
+            item["overall"] = min(item.get("overall", 3), 3)
+        for field in ("knowledge_point", "knowledge_point_label", "wrong_span", "suggested_span"):
+            item.pop(field, None)
+        verified = suggestions.get(item["turn_index"])
+        if verified is not None:
+            item.update(verified)
+        turns.append(item)
 
     return {
         "status": "completed",

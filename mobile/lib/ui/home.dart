@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../data/learner_memory.dart';
 import '../practice/book.dart';
 import '../practice/lesson.dart';
 import '../material/material_file_picker.dart';
@@ -59,6 +60,8 @@ class _HomeState extends State<Home> {
   String realtimeChoice = '';
   bool realtimeOptionsBusy = false;
   String? realtimeOptionsMessage;
+  LearnerProfile profile = const LearnerProfile([]);
+  bool profileBusy = false;
 
   @override
   void initState() {
@@ -66,6 +69,7 @@ class _HomeState extends State<Home> {
     apiKey.addListener(_credentialInputChanged);
     unawaited(refreshCredential());
     unawaited(loadRealtimeOptions());
+    unawaited(loadProfile());
   }
 
   void _credentialInputChanged() {
@@ -104,6 +108,43 @@ class _HomeState extends State<Home> {
       if (mounted) setState(() => realtimeOptionsMessage = error.message);
     } finally {
       if (mounted) setState(() => realtimeOptionsBusy = false);
+    }
+  }
+
+  Future<void> loadProfile() async {
+    final database = widget.book.database;
+    if (database == null) return;
+    if (mounted) setState(() => profileBusy = true);
+    try {
+      final result = await database.loadLearnerProfile();
+      if (mounted) setState(() => profile = result);
+    } finally {
+      if (mounted) setState(() => profileBusy = false);
+    }
+  }
+
+  Future<void> retract(String evidenceId) async {
+    final database = widget.book.database;
+    if (database == null) return;
+    try {
+      await database.retractEvidence(evidenceId);
+      await loadProfile();
+    } catch (_) {
+      if (mounted) showFailure(context);
+    }
+  }
+
+  Future<void> toggleResolved(LearnerPointSummary point) async {
+    final database = widget.book.database;
+    if (database == null) return;
+    try {
+      await database.setPointResolved(
+        point.knowledgePoint,
+        resolved: !point.resolved,
+      );
+      await loadProfile();
+    } catch (_) {
+      if (mounted) showFailure(context);
     }
   }
 
@@ -477,6 +518,7 @@ class _HomeState extends State<Home> {
         ),
       ),
     );
+    await loadProfile();
   }
 
   Future<void> start() async {
@@ -500,6 +542,9 @@ class _HomeState extends State<Home> {
           throw const BackendGatewayException('请先配置后端地址并使用支持录音的平台');
         }
         final selectedMaterial = materialSelection.text.trim();
+        final focus =
+            (await widget.book.database?.loadLearnerProfile())?.focus() ??
+            const <LearnerFocus>[];
         final remote = await backend.startSession(
           scenarioId: _scenarioId(),
           mode: 'realtime',
@@ -509,6 +554,7 @@ class _HomeState extends State<Home> {
           contextFilename: materialFilename,
           realtimeProvider: selectedRealtimeOption?.provider ?? '',
           realtimeModel: selectedRealtimeOption?.model ?? '',
+          learnerFocus: focus,
         );
         remoteId = remote.id;
         openingReply = remote.openingReply;
@@ -564,6 +610,7 @@ class _HomeState extends State<Home> {
       } else {
         await widget.book.remove(session.id);
       }
+      await loadProfile();
     } catch (_) {
       if (mounted) showFailure(context);
     }
@@ -576,6 +623,7 @@ class _HomeState extends State<Home> {
       body: switch (tab) {
         0 => setup(),
         1 => history(),
+        2 => profileTab(),
         _ => settings(),
       },
       bottomNavigationBar: NavigationBar(
@@ -589,6 +637,10 @@ class _HomeState extends State<Home> {
             label: '练习',
           ),
           NavigationDestination(icon: Icon(Icons.history_rounded), label: '记录'),
+          NavigationDestination(
+            icon: Icon(Icons.fact_check_outlined),
+            label: '档案',
+          ),
           NavigationDestination(icon: Icon(Icons.tune_rounded), label: '设置'),
         ],
       ),
@@ -895,6 +947,53 @@ class _HomeState extends State<Home> {
       ],
     );
   }
+
+  Widget profileTab() => PageBody(
+    key: const ValueKey('profile'),
+    children: [
+      heading('学习档案'),
+      if (profileBusy) const LinearProgressIndicator(),
+      if (profile.isEmpty)
+        const Panel(child: Text('还没有记住的要点。完成一次联网练习后，在复盘里点“记住这个点”。')),
+      for (final point in profile.points) ...[
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${point.label} · 出现 ${point.evidenceCount} 次${point.resolved ? ' · 已掌握' : ''}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              Text('${point.latestWrongSpan} → ${point.latestSuggestedSpan}'),
+              const Divider(height: 22),
+              for (final row in point.evidence)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        row.learnerText,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: profileBusy ? null : () => retract(row.id),
+                      child: const Text('撤回'),
+                    ),
+                  ],
+                ),
+              TextButton(
+                onPressed: profileBusy ? null : () => toggleResolved(point),
+                child: Text(point.resolved ? '重新关注' : '标记已掌握'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
+    ],
+  );
 
   Widget settings() => PageBody(
     key: const ValueKey('settings'),

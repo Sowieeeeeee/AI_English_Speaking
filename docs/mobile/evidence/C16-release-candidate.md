@@ -42,5 +42,5 @@
 - MOCK 本地端到端冒烟：资料预览、确认选段、会话结束、复盘重试和删除均返回成功，最终会话快照不含未选标记
 - Android 真机：未连接，C14 未通过
 - iOS Xcode/签名/iPhone：当前 Windows 环境不可用，C15 无限期搁置，不作为 Android 候选版前置
-- Qwen Audio Realtime：已完成网关适配和自动测试，未做真实 WebSocket 请求或模型费用/时延验收
+- Qwen Audio Realtime：已完成网关适配、自动测试和 1 次真实单轮 WSS 冒烟。收到转写、文字、音频和 `turn_complete`，约 3,164 ms。账单、手机首声、声学质量和多轮稳定性仍未验收，详见 [C16b](C16-20261222-qwen-realtime-smoke.md)
 - Android 候选版结论：等待 HTTPS 重建、Android 真机和 C14 证据后复核。iOS 另行复核，不与 Android 结论合并。

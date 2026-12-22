@@ -31,7 +31,7 @@ REALTIME_TURN_DETECTION=push_to_talk
 ## 验证边界
 
 - 已完成代码级 endpoint、配置、模型选择、24 kHz→16 kHz 重采样和移动端请求脱敏测试。
-- 未把 Qwen 真实 WebSocket 请求、模型授权、费用、首声时延或语音质量记为通过。真实调用需要单独人工确认并使用当前后端 `.env` 的凭证。
+- 已完成 1 次经过 FastAPI 网关的真实 Qwen Audio Realtime 单轮请求，收到转写、回复文字、回复音频和 `turn_complete`。详见 [C16b 真实冒烟记录](C16-20261222-qwen-realtime-smoke.md)。这不覆盖账单、手机首声、声学质量或多轮稳定性。
 - 当前手机播放器仍在收到 `turn_complete` 后开始播放完整队列。Qwen 音频已按帧转发到网关，但端到端首声优化需要后续真机测量，不提前宣称已经完成。
 
 ## 官方协议依据

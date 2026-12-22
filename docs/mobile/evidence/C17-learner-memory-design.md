@@ -24,3 +24,4 @@
 - 会话开始接口已接收并净化最多 3 条 learner focus，旧会话快照默认恢复为空列表。
 - turn、pipeline 实时和 Qwen Audio Realtime 的系统提示词均已接收 learner focus，引用内容明确标为数据而非指令。
 - 手机 SQLite 已迁移到 v7，新增证据表、知识点状态表、画像聚合、撤回和级联删除。网关解析、复盘界面和档案页尚未完成。
+- 手机网关已解析 summary 建议字段，并只在存在 focus 时发送已确认的三元组，不携带凭证。

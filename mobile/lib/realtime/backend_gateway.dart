@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../data/learner_memory.dart';
 import 'realtime_client.dart';
 
 class BackendGatewayConfig {
@@ -80,6 +81,7 @@ class BackendGatewayClient {
     String contextFilename = '',
     String realtimeProvider = '',
     String realtimeModel = '',
+    List<LearnerFocus> learnerFocus = const [],
   }) async {
     final response = await _http
         .post(
@@ -103,6 +105,8 @@ class BackendGatewayClient {
               'realtime_provider': realtimeProvider.trim(),
             if (realtimeModel.trim().isNotEmpty)
               'realtime_model': realtimeModel.trim(),
+            if (learnerFocus.isNotEmpty)
+              'learner_focus': [for (final item in learnerFocus) item.toJson()],
           }),
         )
         .timeout(config.requestTimeout);
@@ -382,6 +386,12 @@ class BackendSessionSummary {
 
   bool get assessed => scoringStatus == 'completed' || scoringStatus == 'mock';
 
+  String? learnerTextAt(int turnIndex) {
+    if (turnIndex < 0 || turnIndex >= turns.length) return null;
+    final turn = turns[turnIndex];
+    return turn.role == 'user' ? turn.text : null;
+  }
+
   factory BackendSessionSummary.fromJson(Map<String, dynamic> body) {
     final rawTurns = body['turns'];
     final rawScoring = body['scoring'];
@@ -442,12 +452,25 @@ class BackendScoreDetail {
     this.correction = '',
     this.overall = 0,
     this.hasChinese = false,
+    this.knowledgePoint = '',
+    this.knowledgePointLabel = '',
+    this.wrongSpan = '',
+    this.suggestedSpan = '',
   });
   final int turnIndex;
   final String feedback;
   final String correction;
   final int overall;
   final bool hasChinese;
+  final String knowledgePoint;
+  final String knowledgePointLabel;
+  final String wrongSpan;
+  final String suggestedSpan;
+
+  bool get hasSuggestion =>
+      knowledgePoint.isNotEmpty &&
+      wrongSpan.isNotEmpty &&
+      suggestedSpan.isNotEmpty;
   factory BackendScoreDetail.fromJson(Map<String, dynamic> body) =>
       BackendScoreDetail(
         turnIndex: (body['turn_index'] as num?)?.toInt() ?? 0,
@@ -455,6 +478,10 @@ class BackendScoreDetail {
         correction: body['correction'] as String? ?? '',
         overall: (body['overall'] as num?)?.toInt() ?? 0,
         hasChinese: body['has_chinese'] as bool? ?? false,
+        knowledgePoint: body['knowledge_point'] as String? ?? '',
+        knowledgePointLabel: body['knowledge_point_label'] as String? ?? '',
+        wrongSpan: body['wrong_span'] as String? ?? '',
+        suggestedSpan: body['suggested_span'] as String? ?? '',
       );
 }
 

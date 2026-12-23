@@ -707,7 +707,11 @@ class _HomeState extends State<Home> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      Text('${pending.index}/${pending.lesson.prompts.length}'),
+                      Text(
+                        pending.mode == PracticeMode.realtime
+                            ? '${pending.index} 轮'
+                            : '${pending.index}/${pending.lesson.prompts.length}',
+                      ),
                       const Icon(Icons.chevron_right_rounded),
                     ],
                   ),

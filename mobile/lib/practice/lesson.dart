@@ -244,7 +244,8 @@ class Practice {
   Prompt get current => lesson.prompts[index];
 
   Practice advance(Answer answer) {
-    if (finished || index >= lesson.prompts.length) {
+    if (finished ||
+        (mode != PracticeMode.realtime && index >= lesson.prompts.length)) {
       throw StateError('Practice closed');
     }
     final next = List<Answer>.unmodifiable([...answers, answer]);
@@ -254,7 +255,10 @@ class Practice {
       mode: mode,
       started: started,
       answers: next,
-      ended: next.length == lesson.prompts.length ? DateTime.now() : null,
+      ended:
+          mode == PracticeMode.realtime || next.length != lesson.prompts.length
+          ? null
+          : DateTime.now(),
       material: material,
       repeatOrigin: repeatOrigin,
     );

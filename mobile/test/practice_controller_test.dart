@@ -193,6 +193,7 @@ void main() {
         ),
       );
       await Future<void>.delayed(Duration.zero);
+      expect(controller.completedTurnId, 1);
       expect(input.playing, isTrue);
       await controller.finishPlayback(640);
       expect(controller.state, RealtimePracticeState.idle);

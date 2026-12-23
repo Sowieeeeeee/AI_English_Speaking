@@ -48,6 +48,7 @@ class RealtimePracticeController extends ChangeNotifier {
   bool _audioReceived = false;
   bool _responseComplete = false;
   bool _playbackStarted = false;
+  int? _completedTurnId;
   bool _closed = false;
 
   RealtimePracticeState get state => _state;
@@ -60,6 +61,7 @@ class RealtimePracticeController extends ChangeNotifier {
       _responseComplete &&
       _assistantText != null &&
       (!_audioReceived || !_playbackStarted);
+  int? get completedTurnId => _completedTurnId;
 
   StreamSubscription<Uint8List>? _audioFrames;
   bool _continuousSpeech = false;
@@ -225,6 +227,7 @@ class RealtimePracticeController extends ChangeNotifier {
         _transcript = event.text;
         notifyListeners();
       case RealtimeEventType.completed:
+        _completedTurnId = event.turnId;
         _responseComplete = true;
         if (_state != RealtimePracticeState.playing) {
           _setState(RealtimePracticeState.awaitingResponse);

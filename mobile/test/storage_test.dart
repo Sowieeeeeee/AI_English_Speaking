@@ -106,6 +106,32 @@ void main() {
     },
   );
 
+  test(
+    'realtime practice keeps saving rounds past the lesson script until ended',
+    () async {
+      var current = await book.start(lesson, PracticeMode.realtime);
+      for (var i = 0; i < 5; i++) {
+        final next = current.advance(
+          Answer('Round ${i + 1}', AnswerSource.spoken),
+        );
+        expect(next.finished, isFalse);
+        await book.save(current, next);
+        current = next;
+      }
+
+      await restart();
+      final restored = book.sessions.single;
+      expect(restored.mode, PracticeMode.realtime);
+      expect(restored.index, 5);
+      expect(restored.finished, isFalse);
+
+      await book.save(restored, restored.finish());
+      await restart();
+      expect(book.sessions.single.index, 5);
+      expect(book.sessions.single.finished, isTrue);
+    },
+  );
+
   test('atomic progress rejects duplicate and concurrent answers', () async {
     final s = await book.start(lesson, PracticeMode.guided);
     final contenders = [s.advance(typed), s.advance(blank)];

@@ -184,12 +184,15 @@ class PracticeDatabase {
       final prompts = (jsonDecode(row['prompts'] as String) as List)
           .map((p) => Prompt(p[0] as String, p[1] as String, p[2] as String))
           .toList();
+      final mode = PracticeMode.values.byName(row['mode'] as String);
       final ended = row['ended'] as int?;
       if (row['script_version'] != 1 ||
           row['progress'] != answers.length ||
           prompts.isEmpty ||
-          answers.length > prompts.length ||
-          (ended == null && answers.length == prompts.length)) {
+          (mode != PracticeMode.realtime && answers.length > prompts.length) ||
+          (mode != PracticeMode.realtime &&
+              ended == null &&
+              answers.length == prompts.length)) {
         throw const FormatException('Inconsistent practice history');
       }
       result.add(
@@ -201,7 +204,7 @@ class PracticeDatabase {
             row['role'] as String,
             List.unmodifiable(prompts),
           ),
-          mode: PracticeMode.values.byName(row['mode'] as String),
+          mode: mode,
           started: DateTime.fromMicrosecondsSinceEpoch(row['started'] as int),
           ended: ended == null
               ? null

@@ -65,6 +65,7 @@
 - **C19a · 听题模式隐藏题目回归**　补充开始练习和重新打开未完成会话时默认隐藏题目的 Widget 测试，只有点击“查看题目”才显示。`practice_test.dart` 12 项和静态分析通过。会话题库扩展等待真机听题测试完成后再做。[C19 记录](evidence/C19-listening-mode.md)
 - **C19b · Android 真机听题与联网多轮验收**　在 Android 16 真机完成听题隐藏/查看、麦克风录音、回听、三题本地收尾、历史删除和后台恢复。局域网 HTTP debug 真实联网三轮均收到 ASR `Thank you.`、AI 回复和复盘建议。设备缺少英语系统语音包，外放/耳机/蓝牙/系统中断与正式 HTTPS/WSS 仍未验收。[真机记录](evidence/C19-20261223-android.md)
 - **C19c · 修复联网开场音频期间无法开始录音**　实时控制器在启动新话轮前先停止仍在播放的 AI 音频，避免 Android 音频桥接因 `playing=true` 返回失败。新增回归测试，Flutter 全量 61 项和静态分析通过，修复包已在 Android 16 真机验证真实录音、ASR 和 AI 回复。[修复记录](evidence/C19c-realtime-recording.md)
+- **C20 · 连续对话无限轮数与自动保存**　实时会话不再在本地第 3 轮结束，连续模式每个话轮自动保存转写并继续监听，结束按钮负责最终收尾。Flutter 全量 62 项和静态分析通过，新 APK 已构建但真机在安装前断开，第 4 轮硬件验证待补。[实现记录](evidence/C20-continuous-dialogue.md)
 - **C14a · HTTP debug 真机回归与模型下拉修复**　在 Android 真机上启动应用并安装 HTTP debug APK，发现模型选择下拉框长文本溢出，改为展开布局和单行省略。修复后 Flutter 50 项测试、静态分析和离线 APK 构建通过，修复包 SHA-256 为 `221E8E7DABCB094C293D03EA702F3E88F51B28ED55377CA2F853A51287CCCEC2`。设备再次断开，声学和系统中断用例仍未完成。[真机记录](evidence/C14-20261222-android-http-debug.md)
 
 ## 2026-12-14

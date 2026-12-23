@@ -67,6 +67,8 @@ class _PracticePageState extends State<PracticePage>
   final dismissedReviews = <int>{};
   List<LearnerEvidence> remembered = const [];
   final repeatWithRemember = <int>{};
+  int? autoSavedContinuousTurn;
+  Future<void> continuousSaveQueue = Future<void>.value();
 
   @override
   void initState() {
@@ -125,6 +127,42 @@ class _PracticePageState extends State<PracticePage>
     if (mounted) {
       setState(() => realtimeMessage = realtimeController?.failureMessage);
     }
+    if (continuousRealtime) unawaited(autoSaveContinuousTurn());
+  }
+
+  Future<void> autoSaveContinuousTurn() async {
+    final controller = realtimeController;
+    final turnId = controller?.completedTurnId;
+    if (controller == null || turnId == null || session.finished) return;
+    if (autoSavedContinuousTurn == turnId) return;
+    autoSavedContinuousTurn = turnId;
+    final transcript = controller.transcript?.trim() ?? '';
+    continuousSaveQueue = continuousSaveQueue.then((_) async {
+      if (session.finished) return;
+      final previous = session;
+      final next = previous.advance(Answer(transcript, AnswerSource.spoken));
+      try {
+        await widget.book.save(previous, next);
+      } catch (_) {
+        if (autoSavedContinuousTurn == turnId) {
+          autoSavedContinuousTurn = null;
+        }
+        if (mounted) {
+          setState(() => realtimeMessage = '本轮已结束，但自动保存失败，请结束后重试。');
+        }
+        return;
+      }
+      session = next;
+      if (mounted) {
+        setState(() {
+          notes.clear();
+          voiceClip = null;
+          voiceMessage = null;
+          voiceBusy = false;
+        });
+      }
+    });
+    await continuousSaveQueue;
   }
 
   Future<void> stopVoice() async {
@@ -212,6 +250,7 @@ class _PracticePageState extends State<PracticePage>
     if (!await confirm(context, '提前结束练习？', '结束', '只保留已完成的回答。若想稍后继续，请直接返回。')) {
       return;
     }
+    await continuousSaveQueue;
     if (mounted) await save(session.finish());
     if (realtime) await loadReview();
   }
@@ -516,7 +555,11 @@ class _PracticePageState extends State<PracticePage>
         },
       ),
       const SizedBox(height: 10),
-      Text('第 ${session.index + 1} / ${session.lesson.prompts.length} 轮'),
+      Text(
+        continuousRealtime
+            ? '已完成 ${session.index} 轮'
+            : '第 ${session.index + 1} / ${session.lesson.prompts.length} 轮',
+      ),
       const SizedBox(height: 22),
       Panel(
         child: Column(
@@ -601,7 +644,7 @@ class _PracticePageState extends State<PracticePage>
         const SizedBox(height: 8),
         Text(realtimeMessage!),
       ],
-      if (canCommit) ...[
+      if (canCommit && !continuousRealtime) ...[
         const SizedBox(height: 16),
         FilledButton(
           onPressed: () async {
@@ -612,11 +655,7 @@ class _PracticePageState extends State<PracticePage>
             final text = controller.transcript?.trim() ?? '';
             await save(session.advance(Answer(text, AnswerSource.spoken)));
           },
-          child: Text(
-            session.index == session.lesson.prompts.length - 1
-                ? '保存本轮并完成'
-                : '保存本轮，下一轮',
-          ),
+          child: Text('保存本轮，继续'),
         ),
       ],
     ];

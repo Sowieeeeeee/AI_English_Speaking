@@ -96,6 +96,7 @@ class RealtimePracticeController extends ChangeNotifier {
     _continuousSpeechMs = 0;
     _continuousSilenceMs = 0;
     _continuousHadSpeech = false;
+    if (_input.playing) await _input.stopPlayback();
     await _coordinator.startTurn(sessionId: _sessionId);
     if (continuous) {
       if (!_streamingStarted) {

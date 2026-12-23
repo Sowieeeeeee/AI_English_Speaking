@@ -44,6 +44,7 @@ class FakeVoiceInput extends VoiceInput {
   int starts = 0;
   int stops = 0;
   int cancels = 0;
+  int playbackStops = 0;
   int streamingStarts = 0;
   int streamingStops = 0;
   final frames = StreamController<Uint8List>.broadcast();
@@ -104,6 +105,7 @@ class FakeVoiceInput extends VoiceInput {
 
   @override
   Future<void> stopPlayback() async {
+    playbackStops++;
     _playing = false;
     notifyListeners();
   }
@@ -218,6 +220,20 @@ void main() {
     expect(controller.state, RealtimePracticeState.idle);
     expect(transport.interrupts, [2]);
     expect(input.cancels, 1);
+    await controller.close();
+  });
+
+  test('stops an opening reply before starting the microphone', () async {
+    final transport = FakeTransport();
+    final input = FakeVoiceInput();
+    await input.play(Uint8List.fromList([1, 2, 3, 4]));
+    final controller = createController(transport, input);
+
+    await controller.startTurn();
+
+    expect(input.playbackStops, 1);
+    expect(input.playing, isFalse);
+    expect(controller.state, RealtimePracticeState.recording);
     await controller.close();
   });
 

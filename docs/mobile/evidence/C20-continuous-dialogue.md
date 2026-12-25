@@ -16,11 +16,15 @@
 - `flutter analyze --no-pub` 通过。
 - 新增实时会话超过脚本题数并重启恢复的存储测试。
 - 新增实时完成话轮 ID 回归断言。
-- Android debug APK 构建成功，SHA-256 为 `71C8CB08A9FFD84F5BC422049DBBB599F8C3E907EC0AAC12F277835BE30389C3`。
+- Android debug APK 构建成功，原 C20 包 SHA-256 为 `71C8CB08A9FFD84F5BC422049DBBB599F8C3E907EC0AAC12F277835BE30389C3`。
 
 ## 真机状态
 
-新 APK 构建完成后，USB 设备在安装前断开，因此第 4 轮连续对话和自动保存还没有在这份新包上取得硬件证据。此前 C19b/C19c 的真机证据使用的是旧包。重新连接设备后需要验证第 4 轮、自动保存、主动结束和重启恢复。
+2026-12-25 重新连接 Android 设备后，使用 USB `adb reverse` 构建并安装了 `COACH_BACKEND_URL=http://127.0.0.1:8000` 的联调包，安装成功，SHA-256 为 `35457CC687D341AB02F5B67D556B2B1373C865543D0EE5A041F6E4F0B60CCB08`。设备在操作期间反复断开，前台也切换到其他应用，因此第 4 轮连续对话、每轮自动保存、主动结束和重启恢复仍没有取得这份新包的硬件证据。不能用本次安装结果替代真机功能通过。
+
+## 后端四轮链路补充
+
+2026-12-25 在真实配置 `mock_mode=false` 下，向 FastAPI 创建实时会话，并通过本机生成的合成英语 PCM16 音频走 WebSocket。4 个话轮均按 `turn_started → transcription_final → reply_text → reply_audio → turn_complete` 完成，没有出现第 3 轮后的停止。结束会话返回 HTTP 200，复盘接口返回 9 条会话消息。这是后端链路证据，不替代手机麦克风、扬声器和本地自动保存的硬件验收。
 
 会话题库扩展仍按顺序边界保留，未加入本次提交。
 
